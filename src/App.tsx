@@ -149,6 +149,7 @@ export default function App() {
   const [marginMm, setMarginMm] = useState(5);
   const [gapMm, setGapMm] = useState(2);
   const [orientation, setOrientation] = useState<'auto' | 'portrait' | 'landscape'>('auto');
+  const [printMode, setPrintMode] = useState<'normal' | 'cut_stack'>('normal');
   const [centerOverride, setCenterOverride] = useState('');
   const [areaOverride, setAreaOverride] = useState('');
   const [wardOverride, setWardOverride] = useState('');
@@ -199,6 +200,7 @@ export default function App() {
         setPageSize(settings?.default_page_size || 'A4');
         setPerPage(settings?.default_per_page || 4);
         setOrientation(settings?.default_orientation || 'auto');
+        setPrintMode(settings?.default_print_mode === 'cut_stack' ? 'cut_stack' : 'normal');
         settingsLoaded.current = true;
       }
       if (imps?.length && !selImport) {
@@ -365,7 +367,8 @@ export default function App() {
     if (!selImport || !selCandidate) return setStatus({ type: 'warn', text: 'ভোটার তালিকা এবং প্রার্থী নির্বাচন করুন।' });
     const impObj = imports.find(i => i.id === selImport);
     const wardLabel = impObj?.ward || 'All';
-    const outPath = await window.api.pickSavePdf(`VoterSlips_Ward${wardLabel}_${perPage}up.pdf`);
+    const modeLabel = printMode === 'cut_stack' ? 'CutStack' : 'Normal';
+    const outPath = await window.api.pickSavePdf(`VoterSlips_Ward${wardLabel}_${perPage}up_${modeLabel}.pdf`);
     if (!outPath) return;
     setBusy(true);
     setStatus({ type: 'ok', text: 'অটো-অ্যাডজাস্ট গ্রিডে দ্রুত PDF তৈরি হচ্ছে...' });
@@ -374,7 +377,7 @@ export default function App() {
         import_id: selImport, candidate_id: selCandidate, output_path: outPath,
         per_page: perPage, page_size: pageSize, margin_mm: marginMm, gap_mm: gapMm,
         polling_center: centerOverride, voter_area: areaOverride, ward: wardOverride,
-        orientation, quality_dpi: qualityDpi
+        orientation, quality_dpi: qualityDpi, print_mode: printMode
       });
       setStatus({
         type: 'ok',
@@ -400,7 +403,7 @@ export default function App() {
       const res = await window.api.rpc('generate_batch_pdfs', {
         import_ids: batchIds, candidate_id: selCandidate, output_dir: outDir,
         per_page: perPage, page_size: pageSize, margin_mm: marginMm, gap_mm: gapMm,
-        orientation, quality_dpi: qualityDpi
+        orientation, quality_dpi: qualityDpi, print_mode: printMode
       });
       setStatus({
         type: res.failed?.length ? 'warn' : 'ok',
@@ -420,7 +423,8 @@ export default function App() {
         quality_dpi: qualityDpi,
         default_page_size: pageSize,
         default_per_page: perPage,
-        default_orientation: orientation
+        default_orientation: orientation,
+        default_print_mode: printMode
       });
       setStatus({ type: 'ok', text: tr('PDF সেটিংস সংরক্ষিত হয়েছে।', 'PDF settings saved.') });
     } catch (e: any) {
@@ -1018,6 +1022,10 @@ export default function App() {
                 <label className="text-xs text-slate-300 flex flex-col gap-2">{tr('প্রতি পৃষ্ঠায় স্লিপ সংখ্যা', 'Slips per page')}<select value={perPage} onChange={e => setPerPage(Number(e.target.value))} className="rounded-xl bg-slate-950 border border-slate-800 px-3.5 py-2.5 text-sm">
                   {[1, 2, 4, 6, 8, 10].map(n => <option key={n} value={n}>{tr(`প্রতি পেজে ${n}টি স্লিপ (অটো অ্যাডজাস্ট)`, `${n} slips per page (auto-fit)`)}</option>)}
                 </select></label>
+                <label className="text-xs text-slate-300 flex flex-col gap-2">{tr('প্রিন্ট অর্ডার / কাটিং মোড', 'Print order / cutting mode')}<select value={printMode} onChange={e => setPrintMode(e.target.value as 'normal' | 'cut_stack')} className="rounded-xl bg-slate-950 border border-slate-800 px-3.5 py-2.5 text-sm">
+                  <option value="normal">{tr('Normal / Row-wise', 'Normal / Row-wise')}</option>
+                  <option value="cut_stack">{tr('Cut & Stack / Bundle-wise', 'Cut & Stack / Bundle-wise')}</option>
+                </select></label>
                 <label className="text-xs text-slate-300 flex flex-col gap-2">{tr('পেপার সাইজ', 'Paper Size')}<select value={pageSize} onChange={e => setPageSize(e.target.value)} className="rounded-xl bg-slate-950 border border-slate-800 px-3.5 py-2.5 text-sm">
                   <option value="A4">{tr('A4 পেজ', 'A4')}</option>
                   <option value="LEGAL">{tr('Legal পেজ', 'Legal')}</option>
@@ -1172,6 +1180,12 @@ export default function App() {
                 <label className="text-xs text-slate-300 flex flex-col gap-2">{tr('প্রতি পৃষ্ঠায় ডিফল্ট স্লিপ', 'Default slips per page')}
                   <select value={perPage} onChange={e => setPerPage(Number(e.target.value))} className="rounded-xl bg-slate-950 border border-slate-800 px-3.5 py-2.5 text-sm">
                     {[1, 2, 4, 6, 8, 10].map(count => <option key={count} value={count}>{count}</option>)}
+                  </select>
+                </label>
+                <label className="text-xs text-slate-300 flex flex-col gap-2">{tr('ডিফল্ট প্রিন্ট অর্ডার', 'Default print order')}
+                  <select value={printMode} onChange={e => setPrintMode(e.target.value as 'normal' | 'cut_stack')} className="rounded-xl bg-slate-950 border border-slate-800 px-3.5 py-2.5 text-sm">
+                    <option value="normal">{tr('Normal / Row-wise', 'Normal / Row-wise')}</option>
+                    <option value="cut_stack">{tr('Cut & Stack / Bundle-wise', 'Cut & Stack / Bundle-wise')}</option>
                   </select>
                 </label>
               </div>

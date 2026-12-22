@@ -46,3 +46,24 @@ def compute_auto_grid(
         cell_w=usable_w / cols, cell_h=usable_h / rows,
         margin_x=margin, margin_y=margin, gap_x=gap, gap_y=gap
     )
+
+
+def compute_cut_stack_print_indices(total_crops: int, per_page: int) -> list[int]:
+    """Return crop indexes in page-major Cut & Stack print position order.
+
+    For 870 crops at 6-up, this produces 145 output pages.  Page 1 contains
+    rows 1, 146, 291, 436, 581 and 726; page 2 contains 2, 147, 292, etc.
+    """
+    total_crops = max(0, int(total_crops))
+    per_page = int(per_page)
+    if per_page <= 0:
+        raise ValueError("per_page must be positive")
+    output_pages = (total_crops + per_page - 1) // per_page
+    bundle_pages = (total_crops + per_page - 1) // per_page
+    order = []
+    for page_index in range(output_pages):
+        for bundle_index in range(per_page):
+            crop_index = bundle_index * bundle_pages + page_index
+            if crop_index < total_crops:
+                order.append(crop_index)
+    return order

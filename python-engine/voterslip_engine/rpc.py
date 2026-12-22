@@ -25,6 +25,7 @@ def handle_request(method: str, params: dict):
             "default_page_size": get_setting("default_page_size", "A4"),
             "default_orientation": get_setting("default_orientation", "auto"),
             "default_per_page": int(get_setting("default_per_page", "4")),
+            "default_print_mode": get_setting("default_print_mode", "normal"),
         }
 
     if method == "save_pdf_settings":
@@ -32,6 +33,7 @@ def handle_request(method: str, params: dict):
         page_size = str(params.get("default_page_size", "A4")).upper()
         orientation = str(params.get("default_orientation", "auto")).lower()
         per_page = int(params.get("default_per_page", 4))
+        print_mode = str(params.get("default_print_mode", "normal")).strip().lower().replace("-", "_")
         if quality_dpi not in {75, 100, 150, 200, 300}:
             raise ValueError("PDF মান 75, 100, 150, 200 অথবা 300 DPI হতে হবে")
         if page_size not in {"A4", "LEGAL", "LETTER"}:
@@ -40,6 +42,8 @@ def handle_request(method: str, params: dict):
             raise ValueError("অসমর্থিত পেজ অভিমুখ")
         if per_page not in {1, 2, 4, 6, 8, 10}:
             raise ValueError("প্রতি পৃষ্ঠায় স্লিপের সংখ্যা সঠিক নয়")
+        if print_mode not in {"normal", "cut_stack"}:
+            raise ValueError("Print mode Normal অথবা Cut & Stack হতে হবে")
         with get_conn() as conn:
             conn.executemany(
                 "INSERT INTO app_settings(key,value) VALUES(?,?) "
@@ -49,6 +53,7 @@ def handle_request(method: str, params: dict):
                     ("default_page_size", page_size),
                     ("default_orientation", orientation),
                     ("default_per_page", str(per_page)),
+                    ("default_print_mode", print_mode),
                 ],
             )
         return {"saved": True}
@@ -289,7 +294,8 @@ def handle_request(method: str, params: dict):
             margin_mm=float(params.get("margin_mm", 5.0)),
             gap_mm=float(params.get("gap_mm", 2.0)),
             orientation=params.get("orientation", "auto"),
-            quality_dpi=int(params.get("quality_dpi", get_setting("quality_dpi", "200")))
+            quality_dpi=int(params.get("quality_dpi", get_setting("quality_dpi", "200"))),
+            print_mode=params.get("print_mode", get_setting("default_print_mode", "normal")),
         )
 
     if method == "generate_batch_pdfs":
@@ -305,7 +311,8 @@ def handle_request(method: str, params: dict):
             margin_mm=float(params.get("margin_mm", 5.0)),
             gap_mm=float(params.get("gap_mm", 2.0)),
             orientation=params.get("orientation", "auto"),
-            quality_dpi=int(params.get("quality_dpi", get_setting("quality_dpi", "200")))
+            quality_dpi=int(params.get("quality_dpi", get_setting("quality_dpi", "200"))),
+            print_mode=params.get("print_mode", get_setting("default_print_mode", "normal")),
         )
 
     raise ValueError(f"Unknown method: {method}")

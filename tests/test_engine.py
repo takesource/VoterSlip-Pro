@@ -20,11 +20,19 @@ from voterslip_engine.generate import (
     generate_slips_pdf, generate_batch_pdfs,
 )
 from voterslip_engine.importer import _save_borderless_voter_crop, _ink_bounds_on_page, _text_voter_blocks, _serial_sort_value, preview_voter_pdf, preview_crop_samples, import_voter_pdf
-from voterslip_engine.layout import compute_auto_grid
+from voterslip_engine.layout import compute_auto_grid, compute_cut_stack_print_indices
 from voterslip_engine import db
 import tempfile
 
 class EngineValidationTests(unittest.TestCase):
+    def test_cut_stack_6up_stacks_into_sequential_bundles(self):
+        order = compute_cut_stack_print_indices(870, 6)
+        page_one = [index + 1 for index in order[:6]]
+        page_two = [index + 1 for index in order[6:12]]
+        self.assertEqual(page_one, [1, 146, 291, 436, 581, 726])
+        self.assertEqual(page_two, [2, 147, 292, 437, 582, 727])
+        first_bundle = [index + 1 for index in range(0, 870, 145)]
+        self.assertEqual(first_bundle[:6], [1, 146, 291, 436, 581, 726])
     def test_dropdown_metadata_is_normalized_and_date_is_bengali(self):
         self.assertEqual(
             _normalize_pdf_text("  চর বগা সরকারি প্রাথমিক বিদ্যালয়\t"),
@@ -398,15 +406,18 @@ class EngineValidationTests(unittest.TestCase):
                 with patch.object(rpc, "get_conn", db.get_conn):
                     defaults = rpc.handle_request("get_settings", {})
                     self.assertEqual(defaults["quality_dpi"], 200)
+                    self.assertIn(defaults["default_print_mode"], ("normal", "cut_stack"))
                     rpc.handle_request("save_pdf_settings", {
                         "quality_dpi": 200, "default_page_size": "LEGAL",
                         "default_orientation": "landscape", "default_per_page": 6,
+                        "default_print_mode": "cut_stack",
                     })
                     settings = rpc.handle_request("get_settings", {})
                     self.assertEqual(settings["quality_dpi"], 200)
                     self.assertEqual(settings["default_page_size"], "LEGAL")
                     self.assertEqual(settings["default_orientation"], "landscape")
                     self.assertEqual(settings["default_per_page"], 6)
+                    self.assertEqual(settings["default_print_mode"], "cut_stack")
                     with self.assertRaises(ValueError):
                         rpc.handle_request("save_pdf_settings", {"quality_dpi": 175})
                     for dpi in (75, 100, 150, 200, 300):

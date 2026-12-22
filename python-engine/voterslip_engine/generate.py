@@ -15,6 +15,7 @@ from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
 from .db import get_conn
 from .layout import compute_auto_grid
+from .layout import compute_cut_stack_print_indices
 
 PAGE_SIZES = {"A4": A4, "LEGAL": legal, "LETTER": letter}
 MAX_RENDER_PIXELS = 16_000_000
@@ -197,11 +198,15 @@ def generate_slips_pdf(
     gap_mm: float = 2.0,
     orientation: str = "auto",
     quality_dpi: int = 200,
+    print_mode: str = "normal",
 ):
     t0 = time.perf_counter()
     per_page = int(per_page)
     if per_page not in {1, 2, 4, 6, 8, 10}:
         raise ValueError("প্রতি পৃষ্ঠায় স্লিপ ১, ২, ৪, ৬, ৮ অথবা ১০ হতে হবে")
+    print_mode = str(print_mode or "normal").strip().lower().replace("-", "_")
+    if print_mode not in {"normal", "cut_stack"}:
+        raise ValueError("Print mode Normal অথবা Cut & Stack হতে হবে")
     with get_conn() as conn:
         imp = conn.execute("SELECT * FROM imports WHERE id = ?", (import_id,)).fetchone()
         if not imp:
@@ -218,19 +223,31 @@ def generate_slips_pdf(
         crop_columns = {r[1] for r in conn.execute("PRAGMA table_info(voter_crops)").fetchall()}
         metadata_mode = {"page_num", "crop_geometry"}.issubset(crop_columns)
         if metadata_mode:
-            crops_cursor = conn.execute(
+            crops_query = conn.execute(
                 "SELECT page_num, crop_geometry, image_path, original_serial "
                 "FROM voter_crops WHERE import_id = ? ORDER BY slot_index ASC",
                 (import_id,)
             )
+            if print_mode == "cut_stack":
+                crops_rows = crops_query.fetchall()
+                crop_order = compute_cut_stack_print_indices(total_crops, per_page)
+                crops_cursor = [crops_rows[index] for index in crop_order]
+            else:
+                crops_cursor = crops_query
             source_path = str(imp["source_path"] or "")
             if not source_path or not os.path.isfile(source_path):
                 raise FileNotFoundError("মূল ভোটার PDF পাওয়া যায়নি")
             source_doc = fitz.open(source_path)
         else:  # Backward compatibility for older databases and migration tests.
-            crops_cursor = conn.execute(
+            crops_query = conn.execute(
                 "SELECT image_path FROM voter_crops WHERE import_id = ? ORDER BY slot_index ASC", (import_id,)
             )
+            if print_mode == "cut_stack":
+                crops_rows = crops_query.fetchall()
+                crop_order = compute_cut_stack_print_indices(total_crops, per_page)
+                crops_cursor = [crops_rows[index] for index in crop_order]
+            else:
+                crops_cursor = crops_query
             source_doc = None
 
         page_key = str(page_size_name or "A4").upper()
@@ -481,11 +498,15 @@ def generate_batch_pdfs(
     gap_mm: float = 2.0,
     orientation: str = "auto",
     quality_dpi: int = 200,
+    print_mode: str = "normal",
 ):
     t0 = time.perf_counter()
     per_page = int(per_page)
     if per_page not in {1, 2, 4, 6, 8, 10}:
         raise ValueError("প্রতি পৃষ্ঠায় স্লিপ ১, ২, ৪, ৬, ৮ অথবা ১০ হতে হবে")
+    print_mode = str(print_mode or "normal").strip().lower().replace("-", "_")
+    if print_mode not in {"normal", "cut_stack"}:
+        raise ValueError("Print mode Normal অথবা Cut & Stack হতে হবে")
     import_ids = list(dict.fromkeys(int(value) for value in import_ids))
     results = []
     jobs = []
@@ -503,7 +524,8 @@ def generate_batch_pdfs(
                 continue
             gender_bn = "Male" if imp["gender"] == "male" else "Female"
             center_part = f"_{_safe_filename(imp['polling_center'])}" if imp["polling_center"] else ""
-            fname = f"{cand_slug}_{_safe_filename(imp['district'])}_{_safe_filename(imp['upazila'])}_{_safe_filename(imp['union_name'])}_W{_safe_filename(imp['ward'])}{center_part}_{_safe_filename(imp['voter_area'])}_{gender_bn}_I{imp_id}_{per_page}up.pdf"
+            mode_label = "CutStack" if print_mode == "cut_stack" else "Normal"
+            fname = f"{cand_slug}_{_safe_filename(imp['district'])}_{_safe_filename(imp['upazila'])}_{_safe_filename(imp['union_name'])}_W{_safe_filename(imp['ward'])}{center_part}_{_safe_filename(imp['voter_area'])}_{gender_bn}_I{imp_id}_{per_page}up_{mode_label}.pdf"
             out_path = os.path.join(output_dir, fname)
             effective_center = (imp["polling_center"] or "") if polling_center_override is None else polling_center_override
             jobs.append((int(imp_id), out_path, effective_center))
@@ -523,6 +545,7 @@ def generate_batch_pdfs(
                 gap_mm=gap_mm,
                 orientation=orientation,
                 quality_dpi=quality_dpi,
+                print_mode=print_mode,
             )
             results.append(res)
         except Exception as exc:

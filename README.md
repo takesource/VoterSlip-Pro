@@ -203,3 +203,9 @@ These are measured container results, not a Windows-PC performance guarantee. Re
 - Required import fields are checked in the UI before the engine call, so empty area/ward values do not produce a remote RPC error.
 - The PDF quality settings provide 75, 100, 150, 200 and 300 DPI; 75 DPI is fastest, 200 DPI is the balanced default, and 300 DPI provides the highest detail. Crop sample previews use 200 DPI.
 - The desktop UI uses keyboard-focus feedback, compact mobile navigation and responsive panels while retaining the existing dark theme.
+
+## Cut & Stack print sorting
+
+- Normal / Row-wise keeps serial order across the physical grid: 1, 2, 3, 4, 5, 6 on page 1.
+- Cut & Stack / Bundle-wise creates cutting-machine-ready pages. For 6-up and 870 crops, page 1 is 1, 146, 291, 436, 581, 726; page 2 is 2, 147, 292, 437, 582, 727.
+- The print mode is available in PDF generation and Settings and is forwarded to single and batch exports. Batch filenames include `CutStack` or `Normal` so output sets are identifiable.
