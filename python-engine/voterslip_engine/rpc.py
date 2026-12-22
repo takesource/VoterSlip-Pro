@@ -40,6 +40,28 @@ def handle_request(method: str, params: dict):
             rows = conn.execute("SELECT * FROM imports ORDER BY union_name, ward, polling_center, gender, id DESC").fetchall()
             return [dict(r) for r in rows]
 
+    if method == "update_import_metadata":
+        import_id = int(params["import_id"])
+        values = (
+            str(params.get("district", "")).strip(),
+            str(params.get("upazila", "")).strip(),
+            str(params.get("union_name", "")).strip(),
+            str(params.get("ward", "")).strip(),
+            str(params.get("polling_center", "")).strip(),
+            str(params.get("voter_area", "")).strip(),
+            import_id,
+        )
+        if not all(values[:4]) or not values[5]:
+            raise ValueError("জেলা, উপজেলা, ইউনিয়ন, ওয়ার্ড ও ভোটার এলাকা পূরণ করুন")
+        with get_conn() as conn:
+            cur = conn.execute(
+                "UPDATE imports SET district=?, upazila=?, union_name=?, ward=?, polling_center=?, voter_area=? WHERE id=?",
+                values,
+            )
+            if cur.rowcount != 1:
+                raise ValueError("নির্বাচিত ভোটার তালিকা পাওয়া যায়নি")
+        return {"updated": True, "import_id": import_id}
+
     if method == "get_import_crops":
         import_id = int(params["import_id"])
         with get_conn() as conn:
@@ -191,9 +213,9 @@ def handle_request(method: str, params: dict):
             output_path=params["output_path"],
             per_page=int(params.get("per_page", 4)),
             page_size_name=params.get("page_size", "A4"),
-            polling_center=params.get("polling_center", ""),
-            voter_area_override=params.get("voter_area", ""),
-            ward_override=params.get("ward", ""),
+            polling_center=params.get("polling_center"),
+            voter_area_override=params.get("voter_area"),
+            ward_override=params.get("ward"),
             margin_mm=float(params.get("margin_mm", 5.0)),
             gap_mm=float(params.get("gap_mm", 2.0)),
             orientation=params.get("orientation", "auto")
@@ -206,9 +228,9 @@ def handle_request(method: str, params: dict):
             output_dir=params["output_dir"],
             per_page=int(params.get("per_page", 4)),
             page_size_name=params.get("page_size", "A4"),
-            polling_center_override=params.get("polling_center", ""),
-            voter_area_override=params.get("voter_area", ""),
-            ward_override=params.get("ward", ""),
+            polling_center_override=params.get("polling_center"),
+            voter_area_override=params.get("voter_area"),
+            ward_override=params.get("ward"),
             margin_mm=float(params.get("margin_mm", 5.0)),
             gap_mm=float(params.get("gap_mm", 2.0)),
             orientation=params.get("orientation", "auto")

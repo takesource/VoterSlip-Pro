@@ -39,3 +39,9 @@
 - Reduced multi-up crop rasterization from 144 DPI to 108 DPI and cached repeated Bengali label artwork.
 - Kept voter crops memory-only; no per-voter image files are written.
 - Added a regression test for edge-rule removal and text-boundary preservation.
+
+## v5.3.3 — Metadata correctness and focused import preview
+- Fixed batch PDF metadata forwarding for polling centre, voter area and ward.
+- Added an explicit saved-import metadata update action and populated the form from the selected import.
+- Removed the full-page crop-grid preview from the Import screen; retained up to three sample voter crops.
+- Added batch metadata regression tests.

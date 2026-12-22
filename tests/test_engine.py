@@ -13,7 +13,7 @@ from voterslip_engine.generate import (
     _load_bangla_font_path,
     _normalize_template_layout,
     _safe_filename,
-    generate_slips_pdf,
+    generate_slips_pdf, generate_batch_pdfs,
 )
 from voterslip_engine.importer import _save_borderless_voter_crop, _ink_bounds_on_page, _text_voter_blocks, _serial_sort_value, preview_voter_pdf, preview_crop_samples, import_voter_pdf
 from voterslip_engine.layout import compute_auto_grid
@@ -299,6 +299,57 @@ class EngineValidationTests(unittest.TestCase):
                 db.init_db()
                 db.set_setting("storage_root", os.path.join(directory, "VoterData"))
                 self.assertEqual(db.get_setting("storage_root"), os.path.join(directory, "VoterData"))
+
+    def test_batch_generation_forwards_current_metadata_to_single_export(self):
+        import sqlite3
+        from unittest.mock import patch
+        from voterslip_engine import generate as generate_module
+        with tempfile.TemporaryDirectory() as directory:
+            conn = sqlite3.connect(":memory:")
+            conn.row_factory = sqlite3.Row
+            conn.executescript("""
+                CREATE TABLE candidates (id INTEGER PRIMARY KEY, name TEXT);
+                CREATE TABLE imports (id INTEGER PRIMARY KEY, gender TEXT, district TEXT,
+                    upazila TEXT, union_name TEXT, ward TEXT, polling_center TEXT, voter_area TEXT);
+                INSERT INTO candidates VALUES (1, 'প্রার্থী');
+                INSERT INTO imports VALUES (1, 'male', 'লক্ষ্মীপুর', 'রায়পুর', 'সোনাপুর',
+                    '৭', 'চরবগা সরকারি প্রাথমিক বিদ্যালয়', 'চর বগা');
+            """)
+            with patch.object(generate_module, "get_conn", return_value=conn), \
+                 patch.object(generate_module, "generate_slips_pdf", return_value={"total_slips": 1}) as mocked:
+                result = generate_batch_pdfs([1], 1, directory, per_page=4)
+            self.assertEqual(result["files_generated"], 1)
+            kwargs = mocked.call_args.kwargs
+            self.assertEqual(kwargs["polling_center"], "চরবগা সরকারি প্রাথমিক বিদ্যালয়")
+            self.assertIsNone(kwargs["voter_area_override"])
+            self.assertIsNone(kwargs["ward_override"])
+            conn.close()
+
+    def test_batch_generation_preserves_explicit_metadata_override(self):
+        import sqlite3
+        from unittest.mock import patch
+        from voterslip_engine import generate as generate_module
+        with tempfile.TemporaryDirectory() as directory:
+            conn = sqlite3.connect(":memory:")
+            conn.row_factory = sqlite3.Row
+            conn.executescript("""
+                CREATE TABLE candidates (id INTEGER PRIMARY KEY, name TEXT);
+                CREATE TABLE imports (id INTEGER PRIMARY KEY, gender TEXT, district TEXT,
+                    upazila TEXT, union_name TEXT, ward TEXT, polling_center TEXT, voter_area TEXT);
+                INSERT INTO candidates VALUES (1, 'প্রার্থী');
+                INSERT INTO imports VALUES (1, 'male', 'লক্ষ্মীপুর', 'রায়পুর', 'সোনাপুর',
+                    '৭', 'পুরোনো কেন্দ্র', 'পুরোনো এলাকা');
+            """)
+            with patch.object(generate_module, "get_conn", return_value=conn), \
+                 patch.object(generate_module, "generate_slips_pdf", return_value={"total_slips": 1}) as mocked:
+                generate_batch_pdfs([1], 1, directory, per_page=4,
+                    polling_center_override="চরবগা সরকারি প্রাথমিক বিদ্যালয়",
+                    voter_area_override="চর বগা", ward_override="৭")
+            kwargs = mocked.call_args.kwargs
+            self.assertEqual(kwargs["polling_center"], "চরবগা সরকারি প্রাথমিক বিদ্যালয়")
+            self.assertEqual(kwargs["voter_area_override"], "চর বগা")
+            self.assertEqual(kwargs["ward_override"], "৭")
+            conn.close()
 
 if __name__ == '__main__':
     unittest.main()

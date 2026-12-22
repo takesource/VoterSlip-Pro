@@ -196,9 +196,9 @@ def generate_slips_pdf(
     output_path: str,
     per_page: int = 4,
     page_size_name: str = "A4",
-    polling_center: str = "",
-    voter_area_override: str = "",
-    ward_override: str = "",
+    polling_center: str | None = None,
+    voter_area_override: str | None = None,
+    ward_override: str | None = None,
     margin_mm: float = 5.0,
     gap_mm: float = 2.0,
     orientation: str = "auto",
@@ -288,9 +288,11 @@ def generate_slips_pdf(
             c = canvas.Canvas(temp_path, pagesize=(page_w, page_h), pageCompression=1)
             c.setTitle(f"VoterSlips - {cand['name']}")
     
-            ward_text = str(ward_override or imp["ward"])
-            area_text = str(voter_area_override or imp["voter_area"])
-            center_text = str(polling_center or imp["polling_center"] or "")
+            # None means use the saved list value; an explicit string (including
+            # an empty string) is the current UI override and must win.
+            ward_text = str(imp["ward"] if ward_override is None else ward_override)
+            area_text = str(imp["voter_area"] if voter_area_override is None else voter_area_override)
+            center_text = str((imp["polling_center"] or "") if polling_center is None else polling_center)
             render_matrix = fitz.Matrix(1.5, 1.5)  # 108 DPI, tuned for multi-up slip output
             cached_page_no = None
             cached_page_image = None
@@ -443,9 +445,9 @@ def generate_batch_pdfs(
     output_dir: str,
     per_page: int = 4,
     page_size_name: str = "A4",
-    polling_center_override: str = "",
-    voter_area_override: str = "",
-    ward_override: str = "",
+    polling_center_override: str | None = None,
+    voter_area_override: str | None = None,
+    ward_override: str | None = None,
     margin_mm: float = 5.0,
     gap_mm: float = 2.0,
     orientation: str = "auto",
@@ -473,7 +475,8 @@ def generate_batch_pdfs(
             center_part = f"_{_safe_filename(imp['polling_center'])}" if imp["polling_center"] else ""
             fname = f"{cand_slug}_{_safe_filename(imp['district'])}_{_safe_filename(imp['upazila'])}_{_safe_filename(imp['union_name'])}_W{_safe_filename(imp['ward'])}{center_part}_{_safe_filename(imp['voter_area'])}_{gender_bn}_I{imp_id}_{per_page}up.pdf"
             out_path = os.path.join(output_dir, fname)
-            jobs.append((int(imp_id), out_path, polling_center_override or imp["polling_center"] or ""))
+            effective_center = (imp["polling_center"] or "") if polling_center_override is None else polling_center_override
+            jobs.append((int(imp_id), out_path, effective_center))
 
     for imp_id, out_path, center_val in jobs:
         try:
@@ -483,9 +486,9 @@ def generate_batch_pdfs(
                 output_path=out_path,
                 per_page=per_page,
                 page_size_name=page_size_name,
-                polling_center="",
-                voter_area_override="",
-                ward_override="",
+                polling_center=center_val,
+                voter_area_override=voter_area_override,
+                ward_override=ward_override,
                 margin_mm=margin_mm,
                 gap_mm=gap_mm,
                 orientation=orientation,

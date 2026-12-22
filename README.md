@@ -6,7 +6,7 @@ Desktop application for importing voter-list PDFs, storing the import geography 
 
 - Each imported PDF is identified by a SHA-256 hash. The same byte-identical PDF is rejected on a second import, regardless of the metadata entered on the second attempt.
 - Every import stores district, upazila, union, ward, polling centre, voter area, gender, page count and crop count in SQLite.
-- Cropped voter images are persisted under the application data directory (`~/.voterslip_pro/crops/`).
+- Voter crop geometry is stored in SQLite. New imports do not save a separate permanent image file for each voter; the original PDF is retained once and crops are rendered on demand.
 - Candidate profiles are stored separately. The same saved import can therefore be selected repeatedly to generate slips for different candidates without importing the voter PDF again.
 - Male and female voter PDFs are separate imports and can be selected or batch-generated independently.
 
@@ -70,9 +70,7 @@ with `npm install --no-audit --no-fund` after setting up Node.js, avoiding the
 
 Slip generation uses the immutable geographic metadata stored with each imported
 PDF (district, upazila, union, ward, polling center, voter area and gender).
-Generation-time overrides are disabled to prevent records from being relabeled
-into a different ward or polling center. Batch exports still produce a separate
-PDF for each selected import record.
+Single PDF generation uses the latest explicitly entered centre, voter-area and ward overrides. Batch exports use each import record’s own saved metadata, so one list cannot accidentally relabel another.
 
 ## v5.1 premium workflow additions
 
@@ -114,11 +112,11 @@ For text-layer PDFs, the importer uses the position of the serial number and `�
 
 ## Precision voter cropping update
 
-For landscape PDFs with an extractable text layer, the importer now detects complete voter text blocks using the serial/name anchor and voter-ID pattern. It renders each block directly at the selected DPI with a retained safety margin, stores it as lossless PNG, and removes only long straight border rules touching the crop edge. Crops are ordered top-to-bottom and left-to-right, matching the source list. Cancelled or incomplete blocks without a voter ID / multi-line record are skipped. Image-only scans and manually configured grids continue to use the grid fallback.
+For landscape PDFs with an extractable text layer, the importer detects complete voter text blocks using the serial/name anchor and voter-ID pattern. It stores each crop rectangle and serial as metadata, and renders a lossless borderless crop only when a sample preview or final slip is needed. Crops are ordered by voter serial. Cancelled or incomplete blocks without a voter ID / multi-line record are skipped. Image-only scans and manually configured grids continue to use the grid fallback.
 
 The crop geometry is saved relative to the original PDF page. Existing manual adjustment remains available through the import crop adjustment action; it re-renders the selected crop from the archived source PDF. This current adjustment control accepts page-relative geometry values rather than a drag-and-drop visual editor.
 
-Validation on the supplied 111-page sample: text-block detection found 1,860 voter blocks across 109 pages; page 98 contains 17 complete voter blocks and skips the cancelled 1716 entry. The 1717 sample crop is rendered at 300 DPI as PNG with no cell border and a small safety margin. Full end-to-end import benchmarking of the 111-page PDF exceeded the available execution window, so this count is from the per-page detection pass, not a completed database import.
+Validation on the supplied 111-page sample: text-block detection found 1,860 voter blocks across 109 pages; page 98 contains 17 complete voter blocks and skips the cancelled 1716 entry. A sample crop is rendered on demand as PNG with no cell border and a small safety margin.
 
 
 ## Precision crop update (v5.2.0)
@@ -126,7 +124,7 @@ Validation on the supplied 111-page sample: text-block detection found 1,860 vot
 - Voter text blocks are rendered at 300 DPI; vector PDF text remains sharp and PNG output is lossless.
 - Borderless processing trims paper whitespace, removes long edge rules, and applies restrained contrast/sharpening.
 - Import preview shows no more than three actual voter crop samples.
-- Choose a storage folder/drive before importing. New imports are arranged as `District/Upazila/Union/Ward/Polling-Centre/Gender/PDF-hash/`, with the source PDF and a `crops/` directory together.
+- Choose a storage folder/drive before importing. New imports are arranged as `District/Upazila/Union/Ward/Polling-Centre/Gender/PDF-hash/`, with the original source PDF stored once; crop rectangles are kept in SQLite.
 - SHA-256 duplicate detection remains global: selecting the same PDF again will not create another import.
 - Existing imported files are not moved when the storage drive changes; the selected location applies to future imports.
 
@@ -174,3 +172,11 @@ Using the included 111-page / 1,860-voter PDF in the development container (6 sl
 
 These are measured container results, not a Windows-PC performance guarantee. Re-run on the target PC for a final benchmark. The full 1,860-voter generation test and Python unit tests are included in the validation notes.
 
+## v5.3.3 — Metadata correctness and focused import preview
+
+- Fixed batch export so the effective polling-centre, voter-area and ward values are forwarded to the PDF renderer instead of being discarded.
+- Added a saved-import metadata update action. The import form now loads the selected import's existing geography before edits, and changes are persisted to SQLite before export.
+- Batch export continues to use each selected import's own saved metadata; single export uses the current single-list overrides.
+- Removed the large full-page crop-grid preview from the Import screen. Only up to three borderless sample voter crops are rendered and shown.
+- Kept source-PDF crop geometry and on-demand rendering; no per-voter image files are written by the crop preview.
+- Added regression tests for batch metadata forwarding.

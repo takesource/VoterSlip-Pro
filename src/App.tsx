@@ -62,7 +62,6 @@ export default function App() {
   const [cropLeftPct, setCropLeftPct] = useState(2.5);
   const [cropRightPct, setCropRightPct] = useState(2.5);
   const [autoTrimCrop, setAutoTrimCrop] = useState(true);
-  const [pdfPreview, setPdfPreview] = useState<any>(null);
   const [previewLoading, setPreviewLoading] = useState(false);
   const [cropSamples, setCropSamples] = useState<any[]>([]);
   const [storageRoot, setStorageRoot] = useState('');
@@ -159,6 +158,12 @@ export default function App() {
       setStorageRoot(settings?.storage_root || '');
       if (imps?.length && !selImport) {
         setSelImport(imps[0].id);
+        setDistrict(imps[0].district || '');
+        setUpazila(imps[0].upazila || '');
+        setUnionName(imps[0].union_name || '');
+        setWard(imps[0].ward || '');
+        setPollingCenter(imps[0].polling_center || '');
+        setVoterArea(imps[0].voter_area || '');
         setCenterOverride(imps[0].polling_center || '');
         setAreaOverride(imps[0].voter_area || '');
         setWardOverride(imps[0].ward || '');
@@ -173,21 +178,19 @@ export default function App() {
 
   const loadPdfPreview = async (path: string) => {
     if (!path) {
-      setPdfPreview(null);
+      setCropSamples([]);
       return;
     }
     setPreviewLoading(true);
     try {
-      const [preview, samples] = await Promise.all([
-        window.api.rpc('preview_voter_pdf', { file_path: path, skip_first_page: skipFirstPage, dpi: 100 }),
-        window.api.rpc('preview_crop_samples', { file_path: path, skip_first_page: skipFirstPage, sample_count: 3 })
-      ]);
-      setPdfPreview(preview);
+      // Only render up to three voter examples. Do not render/show the full page grid.
+      const samples = await window.api.rpc('preview_crop_samples', {
+        file_path: path, skip_first_page: skipFirstPage, sample_count: 3
+      });
       setCropSamples(samples?.samples || []);
     } catch (e: any) {
-      setPdfPreview(null);
       setCropSamples([]);
-      setStatus({ type: 'warn', text: tr('প্রিভিউ তৈরি হয়নি: ', 'Preview could not be created: ') + e.message });
+      setStatus({ type: 'warn', text: tr('নমুনা ক্রপ তৈরি হয়নি: ', 'Sample crop could not be created: ') + e.message });
     } finally {
       setPreviewLoading(false);
     }
@@ -243,6 +246,26 @@ export default function App() {
     }
   };
 
+
+  const handleUpdateImportMetadata = async () => {
+    if (!selImport) return setStatus({ type: 'warn', text: 'আগে তালিকা ট্যাব থেকে একটি ভোটার তালিকা নির্বাচন করুন।' });
+    setBusy(true);
+    try {
+      await window.api.rpc('update_import_metadata', {
+        import_id: selImport, district, upazila, union_name: unionName,
+        ward, polling_center: pollingCenter, voter_area: voterArea
+      });
+      await loadAll();
+      setCenterOverride(pollingCenter);
+      setAreaOverride(voterArea);
+      setWardOverride(ward);
+      setStatus({ type: 'ok', text: 'নির্বাচিত ভোটার তালিকার কেন্দ্র, এলাকা ও ওয়ার্ডের তথ্য আপডেট হয়েছে।' });
+    } catch (e: any) {
+      setStatus({ type: 'err', text: 'তথ্য আপডেট হয়নি: ' + e.message });
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const handleImport = async () => {
     if (!pdfPath) return setStatus({ type: 'warn', text: 'প্রথমে একটি ভোটার তালিকা PDF নির্বাচন করুন।' });
@@ -426,6 +449,14 @@ export default function App() {
     setCenterOverride(imp?.polling_center || '');
     setAreaOverride(imp?.voter_area || '');
     setWardOverride(imp?.ward || '');
+    if (imp) {
+      setDistrict(imp.district || '');
+      setUpazila(imp.upazila || '');
+      setUnionName(imp.union_name || '');
+      setWard(imp.ward || '');
+      setPollingCenter(imp.polling_center || '');
+      setVoterArea(imp.voter_area || '');
+    }
   };
 
   const handleDesignPointerDown = (event: React.PointerEvent, layer: TemplateLayer) => {
@@ -470,7 +501,7 @@ export default function App() {
             <div>
               <div className="flex items-center gap-1.5">
                 <h1 className="font-bold text-lg text-white">VoterSlip Pro</h1>
-                <span className="text-[10px] px-1.5 py-0.5 rounded-md bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 font-semibold">v5.1</span>
+                <span className="text-[10px] px-1.5 py-0.5 rounded-md bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 font-semibold">v5.3.3</span>
               </div>
               <p className="text-xs text-slate-400">Polling-Center & Batch Suite</p>
             </div>
@@ -610,38 +641,7 @@ export default function App() {
                   ))}
                 </div>
               </div>
-              {pdfPreview?.data_url && (
-                <div className="sm:col-span-2 xl:col-span-3 rounded-xl border border-emerald-500/20 bg-slate-950 p-3">
-                  <div className="mb-3 flex items-center justify-between gap-3">
-                    <div>
-                      <div className="text-sm font-semibold text-emerald-300">{tr('ক্রপ প্রিভিউ', 'Crop preview')}</div>
-                      <div className="text-xs text-slate-500">{tr(`পৃষ্ঠা ${pdfPreview.page}/${pdfPreview.total_pages} — নীল বক্সে নির্ধারিত ক্রপ দেখুন`, `Page ${pdfPreview.page}/${pdfPreview.total_pages} — review the selected voter crop in blue`)}</div>
-                    </div>
-                    <Eye size={18} className="text-emerald-400" />
-                  </div>
-                  <div className="mx-auto w-full max-w-5xl overflow-hidden rounded-lg border border-slate-700 bg-white">
-                    <div className="relative w-full" style={{ aspectRatio: `${pdfPreview.width}/${pdfPreview.height}` }}>
-                      <img src={pdfPreview.data_url} alt={tr('PDF ক্রপ প্রিভিউ', 'PDF crop preview')} className="absolute inset-0 h-full w-full object-fill" />
-                      {pdfPreview.cells?.slice(0, 18).map((cell: any, index: number) => (
-                        <div key={index} className="absolute border border-sky-500/40" style={{ left: `${cell.x}%`, top: `${cell.y}%`, width: `${cell.w}%`, height: `${cell.h}%` }} />
-                      ))}
-                      {pdfPreview.cells?.[0] && (() => {
-                        const cell = pdfPreview.cells[0];
-                        const left = cell.x + cell.w * cropLeftPct / 100;
-                        const top = cell.y + cell.h * cropTopPct / 100;
-                        const width = cell.w * (1 - (cropLeftPct + cropRightPct) / 100);
-                        const height = cell.h * (1 - (cropTopPct + cropBottomPct) / 100);
-                        return (
-                          <div className="absolute border-2 border-emerald-400 bg-emerald-400/10 shadow-[0_0_0_1px_rgba(16,185,129,0.35)]" style={{ left: `${left}%`, top: `${top}%`, width: `${Math.max(0, width)}%`, height: `${Math.max(0, height)}%` }}>
-                            <span className="absolute left-1 top-1 rounded bg-emerald-500 px-1.5 py-0.5 text-[9px] text-white">{tr('নির্ধারিত ক্রপ', 'Selected crop')}</span>
-                          </div>
-                        );
-                      })()}
-                    </div>
-                  </div>
-                  <div className="mt-2 text-xs text-amber-300">{tr('প্রিভিউর সবুজ বক্সের মধ্যে ভোটারের পুরো তথ্য নিশ্চিত করুন। সবুজ বক্সের বাইরে কোনো বর্ডার বা অতিরিক্ত লেখা না থাকুক।', 'Ensure the green box contains the complete voter record and excludes cell borders or extra text.')}</div>
-                </div>
-              )}
+              {previewLoading && <div className="sm:col-span-2 xl:col-span-3 text-xs text-emerald-300">মূল PDF থেকে নমুনা ভোটার ক্রপ তৈরি হচ্ছে...</div>}
               {cropSamples.length > 0 && (
                 <div className="sm:col-span-2 xl:col-span-3 rounded-xl border border-emerald-500/20 bg-slate-950 p-4">
                   <div className="mb-3 flex items-center justify-between gap-3">
@@ -655,6 +655,9 @@ export default function App() {
               )}
               <button disabled={busy} onClick={handleImport} className="sm:col-span-2 xl:col-span-3 px-5 py-3 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 font-semibold text-sm text-white disabled:opacity-50">
                 {busy ? tr('ইম্পোর্ট ও ক্রপ চলছে...', 'Importing and cropping...') : tr('এক ক্লিকে দ্রুত ইম্পোর্ট করুন', 'Import quickly')}
+              </button>
+              <button disabled={busy || !selImport} onClick={handleUpdateImportMetadata} className="sm:col-span-2 xl:col-span-3 px-4 py-2.5 rounded-xl border border-sky-500/30 bg-sky-500/10 text-sm font-semibold text-sky-200 hover:bg-sky-500/15 disabled:opacity-40">
+                নির্বাচিত ভোটার তালিকার কেন্দ্র / এলাকা / ওয়ার্ডের তথ্য আপডেট করুন
               </button>
             </div>
 
@@ -958,7 +961,7 @@ export default function App() {
                 <label className="text-xs text-slate-300 flex flex-col gap-2">{tr('ভোটার এলাকা (সিঙ্গেল PDF)', 'Voter area (single PDF)')}<input list="area-options" value={areaOverride} onChange={e => setAreaOverride(e.target.value)} className="rounded-xl bg-slate-950 border border-slate-800 px-3.5 py-2.5 text-sm" /></label>
                 <label className="text-xs text-slate-300 flex flex-col gap-2">{tr('ওয়ার্ড নং (সিঙ্গেল PDF)', 'Ward no (single PDF)')}<input list="ward-options" value={wardOverride} onChange={e => setWardOverride(e.target.value)} className="rounded-xl bg-slate-950 border border-slate-800 px-3.5 py-2.5 text-sm" /></label>
                 <div className="md:col-span-2 rounded-xl border border-emerald-500/20 bg-emerald-500/5 px-3.5 py-3 text-xs text-emerald-200">
-                  সিঙ্গেল PDF-তে কেন্দ্র, ভোটার এলাকা ও ওয়ার্ড প্রয়োজনে সম্পাদনা করা যাবে। ব্যাচ PDF-তে প্রতিটি তালিকার সংরক্ষিত তথ্য ব্যবহার হবে।
+                  সিঙ্গেল PDF-তে কেন্দ্র, ভোটার এলাকা ও ওয়ার্ড সম্পাদনা করা যাবে। ব্যাচ PDF-তে প্রতিটি তালিকার নিজস্ব সংরক্ষিত তথ্য ব্যবহার হবে।
                 </div>
 
                 <button disabled={busy} onClick={handleGenerate} className="px-4 py-3 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 font-bold text-sm text-white disabled:opacity-50">
