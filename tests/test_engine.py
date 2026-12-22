@@ -131,6 +131,17 @@ class EngineValidationTests(unittest.TestCase):
         reader = _bengali_image_reader("দল পল্লী বুদ্ধি", 12, 400, 80, "left", True)
         self.assertIsNotNone(reader)
 
+    def test_bengali_metadata_box_auto_fits_long_values(self):
+        for value in (
+            "ভোট কেন্দ্র: চরবগা সরকারি প্রাথমিক বিদ্যালয় ও উচ্চ মাধ্যমিক পরীক্ষাকেন্দ্র",
+            "ভোটার এলাকা: পূর্ব চরবগা গ্রাম, পশ্চিম চরবগা বাজার, উত্তর পাড়া",
+            "ওয়ার্ড নং: ৭",
+            "ভোট গ্রহণের তারিখ: ২২-১২-২০২৬",
+        ):
+            reader = _bengali_image_reader(value, 18, 320, 48, "left", False)
+            self.assertIsNotNone(reader)
+            self.assertEqual(reader.getSize(), (320, 48))
+
     def test_bengali_artwork_uses_harfbuzz_html_shaping_not_plain_textbox(self):
         phrase = "ভোট কেন্দ্র: চরবগা সরকারি প্রাথমিক বিদ্যালয়"
         reader = _bengali_image_reader(phrase, 24, 1400, 100, "left", False)
@@ -311,7 +322,14 @@ class EngineValidationTests(unittest.TestCase):
                 (template_path,)
             )
             with patch("voterslip_engine.generate.get_conn", return_value=conn):
-                result = generate_slips_pdf(1, 1, output_path, orientation="landscape")
+                long_center = "চরবগা সরকারি প্রাথমিক বিদ্যালয় ও পরীক্ষাকেন্দ্র"
+                long_area = "পূর্ব চরবগা গ্রাম পশ্চিম পাড়া"
+                result = generate_slips_pdf(
+                    1, 1, output_path, orientation="landscape",
+                    polling_center=long_center,
+                    voter_area_override=long_area,
+                    ward_override="৭",
+                )
                 second_candidate_path = os.path.join(directory, "candidate-2.pdf")
                 second_result = generate_slips_pdf(1, 2, second_candidate_path, orientation="landscape")
                 portrait_path = os.path.join(directory, "portrait.pdf")
@@ -325,9 +343,9 @@ class EngineValidationTests(unittest.TestCase):
                 self.assertTrue(any("NotoSansBengali" in font[3]
                                     for font in document[0].get_fonts(full=True)))
                 extracted = document[0].get_text()
-                self.assertIn("ভোট কেন্দ্র: উত্তর কেন্দ্র", extracted)
-                self.assertIn("ভোটার এলাকা: চর বগা", extracted)
-                self.assertIn("ওয়ার্ড নং: ২", extracted)
+                self.assertIn("ভোট কেন্দ্র: চরবগা সরকারি প্রাথমিক বিদ্যালয় ও পরীক্ষাকেন্দ্র", extracted)
+                self.assertIn("ভোটার এলাকা: পূর্ব চরবগা গ্রাম পশ্চিম পাড়া", extracted)
+                self.assertIn("ওয়ার্ড নং: ৭", extracted)
                 self.assertIn("ভোট গ্রহণের তারিখ: ২২-১২-২০২৬", extracted)
             with fitz.open(portrait_path) as document:
                 self.assertLess(document[0].rect.width, document[0].rect.height)

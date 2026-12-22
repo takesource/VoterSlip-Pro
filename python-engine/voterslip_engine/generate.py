@@ -126,7 +126,7 @@ def _bengali_image_reader(text: str, font_size: float, px_width: int,
             f"<body>{html.escape(text)}</body>",
             css=css,
             archive=fitz.Archive(os.path.dirname(font_path)),
-            scale_low=0.25,
+            scale_low=0,
         )
         if spare_height < 0:
             raise ValueError("টেমপ্লেটের Text Box-এ সম্পূর্ণ বাংলা লেখা ধরানো যাচ্ছে না")
@@ -153,7 +153,15 @@ def _draw_bengali_image(c, x: float, y: float, width: float, height: float,
     reader = _bengali_image_reader(str(text), float(font_size), px_width,
                                    px_height, align, bool(wrap))
     if reader is not None:
-        c.drawImage(reader, x, y, width=width, height=height, mask="auto")
+        c.saveState()
+        try:
+            path = c.beginPath()
+            path.rect(x, y, width, height)
+            c.clipPath(path, stroke=0, fill=0)
+            c.drawImage(reader, x, y, width=width, height=height, preserveAspectRatio=True,
+                        anchor='c', mask="auto")
+        finally:
+            c.restoreState()
 
 def _draw_fitted_text(c, x: float, y: float, width: float, height: float,
                       text: str, max_font: float = 18.0, align: str = "left",

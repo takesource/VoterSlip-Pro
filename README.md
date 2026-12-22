@@ -209,3 +209,9 @@ These are measured container results, not a Windows-PC performance guarantee. Re
 - Normal / Row-wise keeps serial order across the physical grid: 1, 2, 3, 4, 5, 6 on page 1.
 - Cut & Stack / Bundle-wise creates cutting-machine-ready pages. For 6-up and 870 crops, page 1 is 1, 146, 291, 436, 581, 726; page 2 is 2, 147, 292, 437, 582, 727.
 - The print mode is available in PDF generation and Settings and is forwarded to single and batch exports. Batch filenames include `CutStack` or `Normal` so output sets are identifiable.
+
+## Exact metadata text boxes
+
+- Centre, voter-area, ward and election-date values are rendered through auto-fitting MuPDF HTMLbox/HarfBuzz shaping inside their saved template boxes.
+- Long values are scaled to fit rather than truncated or allowed to paint outside the configured percentage box.
+- Default-slip metadata also has one dedicated line per field and ReportLab clipping boundaries, preventing overlap with neighbouring voter or header areas.
