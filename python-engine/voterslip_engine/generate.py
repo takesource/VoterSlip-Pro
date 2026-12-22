@@ -4,6 +4,7 @@ import json
 import time
 import tempfile
 import unicodedata
+import html
 from functools import lru_cache
 from PIL import Image
 import fitz
@@ -95,7 +96,7 @@ def _page_render_matrix(page_rect, quality_dpi: int = 300):
 def _bengali_image_reader(text: str, font_size: float, px_width: int,
                          px_height: int, align: str, wrap: bool):
     """Shape Bengali with MuPDF/HarfBuzz and cache the transparent artwork."""
-    text = str(text or "")
+    text = _normalize_pdf_text(text)
     if not text:
         return None
     font_path = _load_bangla_font_path()
@@ -103,34 +104,38 @@ def _bengali_image_reader(text: str, font_size: float, px_width: int,
     point_width = max(1.0, px_width / scale)
     point_height = max(1.0, px_height / scale)
     start_size = max(3.0, min(float(font_size), point_height * 0.68))
-    text_align = fitz.TEXT_ALIGN_LEFT if align == "left" else fitz.TEXT_ALIGN_CENTER
-
-    for candidate_size in [start_size - (step * 0.5) for step in range(0, 40)]:
-        if candidate_size < 3.0:
-            candidate_size = 3.0
-        mu_document = fitz.open()
-        mu_page = mu_document.new_page(width=point_width, height=point_height)
-        mu_page.insert_font(fontname="BanglaMuPDF", fontfile=font_path)
-        remaining = mu_page.insert_textbox(
-            fitz.Rect(0, 0, point_width, point_height),
-            text,
-            fontsize=candidate_size,
-            fontname="BanglaMuPDF",
-            align=text_align,
-            color=(0, 0, 0),
+    font_name = "NotoSansBengali"
+    font_file = os.path.basename(font_path)
+    white_space = "normal" if wrap else "nowrap"
+    css = (
+        f"@font-face {{ font-family: '{font_name}'; "
+        f"src: url('{font_file}'); }}"
+        f"body {{ font-family: '{font_name}'; font-size: {start_size:.3f}pt; "
+        f"line-height: 1.2; color: #000; margin: 0; padding: 0; "
+        f"text-align: {'left' if align == 'left' else 'center'}; "
+        f"white-space: {white_space}; }}"
+    )
+    document = fitz.open()
+    try:
+        page = document.new_page(width=point_width, height=point_height)
+        spare_height, _scale = page.insert_htmlbox(
+            page.rect,
+            f"<body>{html.escape(text)}</body>",
+            css=css,
+            archive=fitz.Archive(os.path.dirname(font_path)),
+            scale_low=0.25,
         )
-        if remaining >= 0:
-            pix = mu_page.get_pixmap(
-                matrix=fitz.Matrix(scale, scale),
-                alpha=True,
-                annots=False,
-            )
-            image = Image.frombytes("RGBA", (pix.width, pix.height), pix.samples)
-            mu_document.close()
-            return ImageReader(image)
-        mu_document.close()
-
-    raise ValueError("টেমপ্লেটের Text Box-এ সম্পূর্ণ বাংলা লেখা ধরানো যাচ্ছে না")
+        if spare_height < 0:
+            raise ValueError("টেমপ্লেটের Text Box-এ সম্পূর্ণ বাংলা লেখা ধরানো যাচ্ছে না")
+        pix = page.get_pixmap(
+            matrix=fitz.Matrix(scale, scale),
+            alpha=True,
+            annots=False,
+        )
+        image = Image.frombytes("RGBA", (pix.width, pix.height), pix.samples)
+    finally:
+        document.close()
+    return ImageReader(image)
 
 
 def _draw_bengali_image(c, x: float, y: float, width: float, height: float,
@@ -148,11 +153,12 @@ def _draw_bengali_image(c, x: float, y: float, width: float, height: float,
         c.drawImage(reader, x, y, width=width, height=height, mask="auto")
 
 def _draw_fitted_text(c, x: float, y: float, width: float, height: float,
-                      text: str, max_font: float = 18.0, align: str = "left"):
+                      text: str, max_font: float = 18.0, align: str = "left",
+                      wrap: bool = True):
     if width <= 0 or height <= 0:
         return
     font_size = max(3.0, min(float(max_font), height * 0.68))
-    _draw_bengali_image(c, x, y, width, height, text, font_size, align, wrap=True)
+    _draw_bengali_image(c, x, y, width, height, text, font_size, align, wrap=wrap)
 
 def _draw_text(c, x: float, y: float, text: str):
     size = float(getattr(c, "_fontSize", 10.0) or 10.0)
@@ -354,10 +360,10 @@ def generate_slips_pdf(
                         ("date", "ভোট গ্রহণের তারিখ:", election_date_text),
                     ):
                         text_x, text_y, text_w, text_h = boxes[key]
-                        combined = f"{label} {str(value or '')[:72]}".strip()
+                        combined = f"{label} {str(value or '')}".strip()
                         _draw_fitted_text(
                             c, text_x, text_y, text_w, text_h,
-                            combined, max_font=18.0, align="left"
+                            combined, max_font=18.0, align="left", wrap=False
                         )
                     _draw_hidden_unicode_text(c, x + 2, y + 2, font_name, (
                         voter_serial, cand["name"], cand["position"], cand["symbol_name"],
@@ -392,24 +398,33 @@ def generate_slips_pdf(
                 c.setFillColorRGB(0.05, 0.05, 0.05)
                 c.setFont(font_name, max(6, min(11, h * 0.06)))
                 if cand["slogan_top"]:
-                    _draw_text(c, tx, header_y + header_h * 0.76, cand["slogan_top"][:48])
+                    _draw_text(c, tx, header_y + header_h * 0.76, cand["slogan_top"])
                 c.setFont(font_name, max(7, min(14, h * 0.085)))
-                _draw_text(c, tx, header_y + header_h * 0.44, cand["name"][:36])
+                _draw_text(c, tx, header_y + header_h * 0.44, cand["name"])
                 c.setFont(font_name, max(6, min(10, h * 0.055)))
                 sub = f"{cand['position']}  |  {cand['symbol_name']}".strip(" |")
-                _draw_text(c, tx, header_y + header_h * 0.16, sub[:44])
+                _draw_text(c, tx, header_y + header_h * 0.16, sub)
     
-                strip_h = h * 0.16
+                strip_h = max(36.0, min(h * 0.25, 72.0))
                 strip_y = header_y - strip_h
                 c.setLineWidth(0.4)
                 c.line(x + left_col_w, strip_y, x + w, strip_y)
                 c.setFillColorRGB(0.1, 0.1, 0.1)
-                c.setFont(font_name, max(5.5, min(9.5, h * 0.048)))
-                _draw_text(c, x + left_col_w + 4, strip_y + strip_h * 0.56, f"ভোট কেন্দ্র: {center_text}"[:46])
-                _draw_text(c, x + left_col_w + 4, strip_y + strip_h * 0.16, f"ভোটার এলাকা: {area_text}   |   ওয়ার্ড নং: {ward_text}"[:52])
-                date_y = y + h * 0.02
-                if election_date_text:
-                    _draw_text(c, x + left_col_w + 4, date_y, f"ভোট গ্রহণের তারিখ: {election_date_text}"[:44])
+                metadata = (
+                    f"ভোট কেন্দ্র: {center_text}",
+                    f"ভোটার এলাকা: {area_text}",
+                    f"ওয়ার্ড নং: {ward_text}",
+                    f"ভোট গ্রহণের তারিখ: {election_date_text}",
+                )
+                metadata_line_h = strip_h / len(metadata)
+                metadata_font = max(5.5, min(9.5, h * 0.048))
+                for line_no, value in enumerate(metadata):
+                    _draw_fitted_text(
+                        c, x + left_col_w + 4,
+                        strip_y + strip_h - (line_no + 1) * metadata_line_h,
+                        w - left_col_w - 8, metadata_line_h,
+                        value, max_font=metadata_font, align="left", wrap=False,
+                    )
     
                 crop_x = x + left_col_w + 3
                 crop_y = y + 4

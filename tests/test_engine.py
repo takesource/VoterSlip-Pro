@@ -123,6 +123,43 @@ class EngineValidationTests(unittest.TestCase):
         reader = _bengali_image_reader("দল পল্লী বুদ্ধি", 12, 400, 80, "left", True)
         self.assertIsNotNone(reader)
 
+    def test_bengali_artwork_uses_harfbuzz_html_shaping_not_plain_textbox(self):
+        phrase = "ভোট কেন্দ্র: চরবগা সরকারি প্রাথমিক বিদ্যালয়"
+        reader = _bengali_image_reader(phrase, 24, 1400, 100, "left", False)
+        actual = Image.frombytes("RGB", reader.getSize(), reader.getRGBData())
+        font_path = _load_bangla_font_path()
+        css = (
+            "@font-face { font-family: 'NotoSansBengali'; "
+            "src: url('NotoSansBengali-Regular.ttf'); }"
+            "body { font-family: 'NotoSansBengali'; font-size: 17.000pt; "
+            "line-height: 1.2; color: #000; margin: 0; padding: 0; "
+            "text-align: left; white-space: nowrap; }"
+        )
+        reference_document = fitz.open()
+        reference_page = reference_document.new_page(width=350, height=25)
+        reference_page.insert_htmlbox(
+            reference_page.rect, f"<body>{phrase}</body>", css=css,
+            archive=fitz.Archive(os.path.dirname(font_path)), scale_low=0.25,
+        )
+        reference = Image.frombytes(
+            "RGBA", (1400, 100),
+            reference_page.get_pixmap(matrix=fitz.Matrix(4, 4), alpha=True).samples,
+        ).convert("RGB")
+        reference_document.close()
+        document = fitz.open()
+        page = document.new_page(width=350, height=25)
+        page.insert_font(fontname="BanglaMuPDF", fontfile=font_path)
+        page.insert_textbox(
+            page.rect, phrase, fontsize=17, fontname="BanglaMuPDF", color=(0, 0, 0)
+        )
+        plain_text = Image.frombytes(
+            "RGB", (1400, 100),
+            document[0].get_pixmap(matrix=fitz.Matrix(4, 4), alpha=False).samples,
+        )
+        document.close()
+        self.assertEqual(actual.tobytes(), reference.tobytes())
+        self.assertNotEqual(actual.tobytes(), plain_text.tobytes())
+
     def test_pdf_source_page_render_uses_high_quality_with_a_memory_cap(self):
         from fitz import Rect
         normal = _page_render_matrix(Rect(0, 0, 595.27, 841.89), 300)
