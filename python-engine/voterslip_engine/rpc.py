@@ -21,19 +21,19 @@ def handle_request(method: str, params: dict):
         return {
             "storage_root": get_setting("storage_root", os.path.join(APP_DIR, "data")),
             "font_family": "Noto Sans Bengali",
-            "quality_dpi": int(get_setting("quality_dpi", "300")),
+            "quality_dpi": int(get_setting("quality_dpi", "200")),
             "default_page_size": get_setting("default_page_size", "A4"),
             "default_orientation": get_setting("default_orientation", "auto"),
             "default_per_page": int(get_setting("default_per_page", "4")),
         }
 
     if method == "save_pdf_settings":
-        quality_dpi = int(params.get("quality_dpi", 300))
+        quality_dpi = int(params.get("quality_dpi", 200))
         page_size = str(params.get("default_page_size", "A4")).upper()
         orientation = str(params.get("default_orientation", "auto")).lower()
         per_page = int(params.get("default_per_page", 4))
-        if quality_dpi not in {150, 200, 300}:
-            raise ValueError("PDF মান 150, 200 অথবা 300 DPI হতে হবে")
+        if quality_dpi not in {75, 100, 150, 200, 300}:
+            raise ValueError("PDF মান 75, 100, 150, 200 অথবা 300 DPI হতে হবে")
         if page_size not in {"A4", "LEGAL", "LETTER"}:
             raise ValueError("অসমর্থিত পেজ সাইজ")
         if orientation not in {"auto", "portrait", "landscape"}:
@@ -289,7 +289,7 @@ def handle_request(method: str, params: dict):
             margin_mm=float(params.get("margin_mm", 5.0)),
             gap_mm=float(params.get("gap_mm", 2.0)),
             orientation=params.get("orientation", "auto"),
-            quality_dpi=int(params.get("quality_dpi", get_setting("quality_dpi", "300")))
+            quality_dpi=int(params.get("quality_dpi", get_setting("quality_dpi", "200")))
         )
 
     if method == "generate_batch_pdfs":
@@ -305,7 +305,7 @@ def handle_request(method: str, params: dict):
             margin_mm=float(params.get("margin_mm", 5.0)),
             gap_mm=float(params.get("gap_mm", 2.0)),
             orientation=params.get("orientation", "auto"),
-            quality_dpi=int(params.get("quality_dpi", get_setting("quality_dpi", "300")))
+            quality_dpi=int(params.get("quality_dpi", get_setting("quality_dpi", "200")))
         )
 
     raise ValueError(f"Unknown method: {method}")

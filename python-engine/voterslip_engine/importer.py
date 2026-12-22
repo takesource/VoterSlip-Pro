@@ -25,7 +25,7 @@ def _save_borderless_voter_crop(
 ) -> None:
     """Save a clean, border-free voter crop without cutting printed glyphs.
 
-    Text-layer crops are rendered from the PDF at 300 DPI.  We trim only
+    Text-layer crops are rendered from the PDF at preview resolution. We trim only
     near-white paper, preserve a small white safety margin, suppress long
     straight cell rules at the outer edge, and apply restrained sharpening.
     The original source PDF is never modified.
@@ -62,7 +62,7 @@ def _save_borderless_voter_crop(
     bbox = mask.getbbox()
     if auto_trim and bbox:
         left, top, right, bottom = bbox
-        # 12 px at 300 DPI is a gentle paper margin around all printed content.
+        # A small safety inset preserves Bengali marks without touching neighbors.
         pad = 5  # small white safety margin; preserves glyphs without touching neighbours
         image = image.crop((max(0, left-pad), max(0, top-pad),
                             min(image.width, right+pad), min(image.height, bottom+pad)))
@@ -266,7 +266,7 @@ def preview_crop_samples(file_path: str, skip_first_page: bool = True, sample_co
                 pad = 2.0
                 clip = fitz.Rect(max(page.rect.x0, rect.x0-pad), max(page.rect.y0, rect.y0-pad),
                                  min(page.rect.x1, rect.x1+pad), min(page.rect.y1, rect.y1+pad))
-                pix = page.get_pixmap(matrix=fitz.Matrix(300/72, 300/72), clip=clip,
+                pix = page.get_pixmap(matrix=fitz.Matrix(200/72, 200/72), clip=clip,
                                       alpha=False, annots=False)
                 with tempfile.TemporaryDirectory(prefix="voterslip-preview-") as temp_dir:
                     sample_path = Path(temp_dir) / "sample.png"

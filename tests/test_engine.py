@@ -164,6 +164,10 @@ class EngineValidationTests(unittest.TestCase):
         from fitz import Rect
         normal = _page_render_matrix(Rect(0, 0, 595.27, 841.89), 300)
         self.assertAlmostEqual(normal.a, 300 / 72, places=5)
+        fast = _page_render_matrix(Rect(0, 0, 595.27, 841.89), 75)
+        self.assertAlmostEqual(fast.a, 75 / 72, places=5)
+        balanced = _page_render_matrix(Rect(0, 0, 595.27, 841.89), 200)
+        self.assertAlmostEqual(balanced.a, 200 / 72, places=5)
         huge = _page_render_matrix(Rect(0, 0, 10000, 10000), 300)
         self.assertLess(huge.a, normal.a)
         self.assertLessEqual((10000 * huge.a) ** 2, 16_000_000)
@@ -392,6 +396,8 @@ class EngineValidationTests(unittest.TestCase):
                     db, "CROPS_DIR", os.path.join(directory, "crops")):
                 db.init_db()
                 with patch.object(rpc, "get_conn", db.get_conn):
+                    defaults = rpc.handle_request("get_settings", {})
+                    self.assertEqual(defaults["quality_dpi"], 200)
                     rpc.handle_request("save_pdf_settings", {
                         "quality_dpi": 200, "default_page_size": "LEGAL",
                         "default_orientation": "landscape", "default_per_page": 6,
@@ -403,6 +409,14 @@ class EngineValidationTests(unittest.TestCase):
                     self.assertEqual(settings["default_per_page"], 6)
                     with self.assertRaises(ValueError):
                         rpc.handle_request("save_pdf_settings", {"quality_dpi": 175})
+                    for dpi in (75, 100, 150, 200, 300):
+                        rpc.handle_request("save_pdf_settings", {
+                            "quality_dpi": dpi, "default_page_size": "A4",
+                            "default_orientation": "auto", "default_per_page": 4,
+                        })
+                        self.assertEqual(
+                            rpc.handle_request("get_settings", {})["quality_dpi"], dpi
+                        )
 
     def test_candidate_duplicate_is_blocked_but_existing_profile_can_be_edited(self):
         from voterslip_engine import rpc

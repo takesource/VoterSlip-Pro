@@ -42,6 +42,38 @@ const formatBengaliDate = (value: string) => {
   return formatted.replace(/\d/g, digit => '০১২৩৪৫৬৭৮৯'[Number(digit)]);
 };
 
+type SuggestionInputProps = {
+  label: string;
+  listId: string;
+  value: string;
+  options: string[];
+  placeholder: string;
+  onChange: (value: string) => void;
+};
+
+function SuggestionInput({
+  label, listId, value, options, placeholder, onChange
+}: SuggestionInputProps) {
+  return (
+    <label className="suggestion-field text-xs text-slate-300 flex flex-col gap-2">
+      <span>{label}</span>
+      <input
+        list={listId}
+        value={value}
+        onChange={event => onChange(event.target.value)}
+        placeholder={placeholder}
+        autoComplete="off"
+        className="rounded-xl bg-slate-950 border border-slate-800 px-3.5 py-2.5 text-sm"
+      />
+      <span className="suggestion-hint">
+        {options.length
+          ? `সংরক্ষিত ${options.length}টি মান থেকে বাছুন, অথবা নতুন লিখুন`
+          : 'নতুন মান লিখুন; ইম্পোর্ট হলে পরে বাছাইয়ের জন্য সেভ থাকবে'}
+      </span>
+    </label>
+  );
+}
+
 export default function App() {
   const [tab, setTab] = useState<'import' | 'locations' | 'candidates' | 'generate' | 'settings'>('import');
   const [uiLang, setUiLang] = useState<'bn' | 'en'>('bn');
@@ -69,7 +101,7 @@ export default function App() {
   const [previewLoading, setPreviewLoading] = useState(false);
   const [cropSamples, setCropSamples] = useState<any[]>([]);
   const [storageRoot, setStorageRoot] = useState('');
-  const [qualityDpi, setQualityDpi] = useState(300);
+  const [qualityDpi, setQualityDpi] = useState(200);
   const settingsLoaded = useRef(false);
   const [filterDistrict, setFilterDistrict] = useState('');
   const [filterUpazila, setFilterUpazila] = useState('');
@@ -122,12 +154,12 @@ export default function App() {
   const [wardOverride, setWardOverride] = useState('');
 
   const geoOptions = useMemo(() => ({
-    district: [...new Set(imports.map(i => i.district).filter(Boolean))],
-    upazila: [...new Set(imports.map(i => i.upazila).filter(Boolean))],
-    union: [...new Set(imports.map(i => i.union_name).filter(Boolean))],
-    ward: [...new Set(imports.map(i => i.ward).filter(Boolean))],
-    center: [...new Set(imports.map(i => i.polling_center).filter(Boolean))],
-    area: [...new Set(imports.map(i => i.voter_area).filter(Boolean))]
+    district: [...new Set(imports.map(i => i.district).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'bn')),
+    upazila: [...new Set(imports.map(i => i.upazila).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'bn')),
+    union: [...new Set(imports.map(i => i.union_name).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'bn')),
+    ward: [...new Set(imports.map(i => i.ward).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'bn')),
+    center: [...new Set(imports.map(i => i.polling_center).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'bn')),
+    area: [...new Set(imports.map(i => i.voter_area).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'bn'))
   }), [imports]);
   const [locationDistrict, setLocationDistrict] = useState('');
   const [locationUpazila, setLocationUpazila] = useState('');
@@ -163,7 +195,7 @@ export default function App() {
       setStats(st || { imports: 0, crops: 0, candidates: 0 });
       setStorageRoot(settings?.storage_root || '');
       if (!settingsLoaded.current) {
-        setQualityDpi(settings?.quality_dpi || 300);
+        setQualityDpi(settings?.quality_dpi || 200);
         setPageSize(settings?.default_page_size || 'A4');
         setPerPage(settings?.default_per_page || 4);
         setOrientation(settings?.default_orientation || 'auto');
@@ -231,6 +263,11 @@ export default function App() {
     setBatchIds(prev => prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id]);
   };
 
+  const canImport = Boolean(
+    pdfPath && district.trim() && upazila.trim() && unionName.trim() &&
+    ward.trim() && voterArea.trim()
+  );
+
   const downloadImportPdf = async (imp: any) => {
     const outPath = await window.api.pickSavePdf(imp.file_name || `voter-list-W${imp.ward}.pdf`);
     if (!outPath) return;
@@ -282,6 +319,9 @@ export default function App() {
 
   const handleImport = async () => {
     if (!pdfPath) return setStatus({ type: 'warn', text: 'প্রথমে একটি ভোটার তালিকা PDF নির্বাচন করুন।' });
+    if (!district.trim() || !upazila.trim() || !unionName.trim() || !ward.trim() || !voterArea.trim()) {
+      return setStatus({ type: 'warn', text: 'জেলা, উপজেলা, ইউনিয়ন, ওয়ার্ড ও ভোটার এলাকা নির্বাচন করুন অথবা লিখুন।' });
+    }
     setBusy(true);
     setStatus({ type: 'ok', text: 'বর্ডার-ছাড়া ক্রপ ও SHA-256 চেক চলছে...' });
     try {
@@ -540,8 +580,8 @@ export default function App() {
   const handleDesignPointerUp = () => { dragRef.current = null; resizeRef.current = null; };
 
   return (
-    <div className="flex h-screen bg-[#060913] text-slate-100 overflow-hidden">
-      <aside className="w-56 xl:w-72 shrink-0 border-r border-slate-800/80 bg-slate-950/90 p-4 xl:p-6 flex flex-col justify-between">
+    <div className="app-shell flex h-screen bg-[#060913] text-slate-100 overflow-hidden">
+      <aside className="app-sidebar w-56 xl:w-72 shrink-0 border-r border-slate-800/80 bg-slate-950/90 p-4 xl:p-6 flex flex-col justify-between">
         <div>
           <div className="flex items-center gap-3 mb-8">
             <img src="./brand-icon.png" alt="VoterSlip Pro" className="w-11 h-11 rounded-2xl shadow-lg shadow-emerald-500/20" />
@@ -567,6 +607,8 @@ export default function App() {
               return (
                 <button
                   key={item.id}
+                  title={item.label}
+                  aria-label={item.label}
                   onClick={() => setTab(item.id as any)}
                   className={`w-full flex items-center gap-3 px-4 py-3 rounded-xl text-sm font-medium transition-all ${
                     active ? 'bg-gradient-to-r from-emerald-500/20 to-teal-500/10 text-emerald-300 border border-emerald-500/30'
@@ -599,7 +641,7 @@ export default function App() {
         </div>
       </aside>
 
-      <main className="min-w-0 flex-1 p-4 md:p-6 xl:p-8 overflow-y-auto space-y-6">
+      <main className="app-main min-w-0 flex-1 p-4 md:p-6 xl:p-8 overflow-y-auto space-y-6">
         <div className="flex justify-end"><button onClick={() => setUiLang(uiLang === 'bn' ? 'en' : 'bn')} className="px-3 py-1.5 rounded-lg border border-slate-700 bg-slate-900 text-xs text-emerald-300">{uiLang === 'bn' ? 'English' : 'বাংলা'}</button></div>
         {status && (
           <div className={`flex items-center justify-between gap-3 rounded-2xl border px-4 py-3.5 text-sm ${
@@ -638,21 +680,12 @@ export default function App() {
             </div>
 
             <div className="rounded-2xl border border-slate-800 bg-slate-900/60 p-4 md:p-6 grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">
-              <label className="text-xs text-slate-300 flex flex-col gap-2">{tr("জেলা", "District")}<input list="district-options" value={district} onChange={e => setDistrict(e.target.value)} placeholder="জেলা" className="rounded-xl bg-slate-950 border border-slate-800 px-3.5 py-2.5 text-sm" /></label>
-              <label className="text-xs text-slate-300 flex flex-col gap-2">{tr("উপজেলা", "Upazila")}<input list="upazila-options" value={upazila} onChange={e => setUpazila(e.target.value)} placeholder="উপজেলা" className="rounded-xl bg-slate-950 border border-slate-800 px-3.5 py-2.5 text-sm" /></label>
-              <label className="text-xs text-slate-300 flex flex-col gap-2">{tr("ইউনিয়ন", "Union")}<input list="union-options" value={unionName} onChange={e => setUnionName(e.target.value)} placeholder="ইউনিয়ন" className="rounded-xl bg-slate-950 border border-slate-800 px-3.5 py-2.5 text-sm" /></label>
-              <label className="text-xs text-slate-300 flex flex-col gap-2">{tr("ওয়ার্ড নম্বর", "Ward No.")}<select value={ward} onChange={e => setWard(e.target.value)} className="rounded-xl bg-slate-950 border border-slate-800 px-3.5 py-2.5 text-sm">
-                <option value="">{tr('ওয়ার্ড নির্বাচন করুন', 'Select ward')}</option>
-                {[...new Set([ward, ...geoOptions.ward].filter(Boolean))].map(value => <option key={value} value={value}>{value}</option>)}
-              </select></label>
-              <label className="text-xs text-slate-300 flex flex-col gap-2">{tr("ভোট কেন্দ্রের নাম", "Polling Centre")}<select value={pollingCenter} onChange={e => setPollingCenter(e.target.value)} className="rounded-xl bg-slate-950 border border-slate-800 px-3.5 py-2.5 text-sm">
-                <option value="">{tr('কেন্দ্র নির্বাচন করুন', 'Select polling centre')}</option>
-                {[...new Set([pollingCenter, ...geoOptions.center].filter(Boolean))].map(value => <option key={value} value={value}>{value}</option>)}
-              </select></label>
-              <label className="text-xs text-slate-300 flex flex-col gap-2">{tr("ভোটার এলাকা", "Voter Area")}<select value={voterArea} onChange={e => setVoterArea(e.target.value)} className="rounded-xl bg-slate-950 border border-slate-800 px-3.5 py-2.5 text-sm">
-                <option value="">{tr('এলাকা নির্বাচন করুন', 'Select voter area')}</option>
-                {[...new Set([voterArea, ...geoOptions.area].filter(Boolean))].map(value => <option key={value} value={value}>{value}</option>)}
-              </select></label>
+              <SuggestionInput label={tr('জেলা', 'District')} listId="district-options" value={district} options={geoOptions.district} onChange={setDistrict} placeholder={tr('জেলা নির্বাচন বা লিখুন', 'Choose or enter district')} />
+              <SuggestionInput label={tr('উপজেলা', 'Upazila')} listId="upazila-options" value={upazila} options={geoOptions.upazila} onChange={setUpazila} placeholder={tr('উপজেলা নির্বাচন বা লিখুন', 'Choose or enter upazila')} />
+              <SuggestionInput label={tr('ইউনিয়ন', 'Union')} listId="union-options" value={unionName} options={geoOptions.union} onChange={setUnionName} placeholder={tr('ইউনিয়ন নির্বাচন বা লিখুন', 'Choose or enter union')} />
+              <SuggestionInput label={tr('ওয়ার্ড নম্বর', 'Ward No.')} listId="ward-options" value={ward} options={geoOptions.ward} onChange={setWard} placeholder={tr('ওয়ার্ড নির্বাচন বা লিখুন', 'Choose or enter ward')} />
+              <SuggestionInput label={tr('ভোট কেন্দ্রের নাম', 'Polling Centre')} listId="center-options" value={pollingCenter} options={geoOptions.center} onChange={setPollingCenter} placeholder={tr('কেন্দ্র নির্বাচন বা লিখুন', 'Choose or enter polling centre')} />
+              <SuggestionInput label={tr('ভোটার এলাকা', 'Voter Area')} listId="area-options" value={voterArea} options={geoOptions.area} onChange={setVoterArea} placeholder={tr('এলাকা নির্বাচন বা লিখুন', 'Choose or enter voter area')} />
               <label className="text-xs text-slate-300 flex flex-col gap-2">{tr('লিঙ্গ নির্বাচন', 'Gender')}<select value={gender} onChange={e => setGender(e.target.value as any)} className="rounded-xl bg-slate-950 border border-slate-800 px-3.5 py-2.5 text-sm">
                 <option value="male">{tr('পুরুষ ভোটার', 'Male voters')}</option>
                 <option value="female">{tr('মহিলা ভোটার', 'Female voters')}</option>
@@ -683,7 +716,10 @@ export default function App() {
                   {cropSamples.slice(0, 1).map((sample: any) => <div key={`${sample.page}-${sample.serial}`} className="rounded-lg border border-slate-700 bg-white p-2"><div className="mb-1 text-[11px] font-semibold text-slate-700">{tr('ক্রমিক', 'Serial')} {sample.serial} · {tr('পৃষ্ঠা', 'Page')} {sample.page}</div><img src={sample.data_url} alt={`Voter ${sample.serial}`} className="max-h-48 w-full object-contain" /></div>)}
                 </div>
               )}
-              <button disabled={busy} onClick={handleImport} className="sm:col-span-2 xl:col-span-3 px-5 py-3 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 font-semibold text-sm text-white disabled:opacity-50">
+              <div className="sm:col-span-2 xl:col-span-3 rounded-xl border border-emerald-500/15 bg-emerald-500/5 px-4 py-3 text-xs text-emerald-100">
+                {tr('আগের সেভ করা মান টাইপ করে বাছুন, অথবা নতুন জেলা/এলাকা লিখুন। ইম্পোর্ট সফল হলে নতুন মানও পরেরবারের জন্য সেভ থাকবে।', 'Choose saved values by typing, or enter new locations. New values are saved for future imports.')}
+              </div>
+              <button disabled={busy || !canImport} onClick={handleImport} className="sm:col-span-2 xl:col-span-3 px-5 py-3 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 font-semibold text-sm text-white disabled:opacity-50">
                 {busy ? tr('ইম্পোর্ট ও ক্রপ চলছে...', 'Importing and cropping...') : tr('এক ক্লিকে দ্রুত ইম্পোর্ট করুন', 'Import quickly')}
               </button>
               <button disabled={busy || !selImport} onClick={handleUpdateImportMetadata} className="sm:col-span-2 xl:col-span-3 px-4 py-2.5 rounded-xl border border-sky-500/30 bg-sky-500/10 text-sm font-semibold text-sky-200 hover:bg-sky-500/15 disabled:opacity-40">
@@ -994,18 +1030,9 @@ export default function App() {
                 </select></label>
                 <label className="text-xs text-slate-300 flex flex-col gap-2">{tr('পৃষ্ঠার মার্জিন (mm)', 'Page margin (mm)')}<input type="number" min={0} max={25} step={0.5} value={marginMm} onChange={e=>setMarginMm(Math.max(0,Math.min(25,Number(e.target.value))))} className="rounded-xl bg-slate-950 border border-slate-800 px-3.5 py-2.5 text-sm" /></label>
                 <label className="text-xs text-slate-300 flex flex-col gap-2">{tr('স্লিপের মধ্যবর্তী ফাঁকা (mm)', 'Gap between slips (mm)')}<input type="number" min={0} max={15} step={0.5} value={gapMm} onChange={e=>setGapMm(Math.max(0,Math.min(15,Number(e.target.value))))} className="rounded-xl bg-slate-950 border border-slate-800 px-3.5 py-2.5 text-sm" /></label>
-                <label className="text-xs text-slate-300 flex flex-col gap-2">{tr('ভোট কেন্দ্র (সিঙ্গেল PDF)', 'Polling centre (single PDF)')}<select value={centerOverride} onChange={e => setCenterOverride(e.target.value)} className="rounded-xl bg-slate-950 border border-slate-800 px-3.5 py-2.5 text-sm">
-                  <option value="">{tr('কেন্দ্র নির্বাচন করুন', 'Select polling centre')}</option>
-                  {[...new Set([centerOverride, ...geoOptions.center].filter(Boolean))].map(value => <option key={value} value={value}>{value}</option>)}
-                </select></label>
-                <label className="text-xs text-slate-300 flex flex-col gap-2">{tr('ভোটার এলাকা (সিঙ্গেল PDF)', 'Voter area (single PDF)')}<select value={areaOverride} onChange={e => setAreaOverride(e.target.value)} className="rounded-xl bg-slate-950 border border-slate-800 px-3.5 py-2.5 text-sm">
-                  <option value="">{tr('এলাকা নির্বাচন করুন', 'Select voter area')}</option>
-                  {[...new Set([areaOverride, ...geoOptions.area].filter(Boolean))].map(value => <option key={value} value={value}>{value}</option>)}
-                </select></label>
-                <label className="text-xs text-slate-300 flex flex-col gap-2">{tr('ওয়ার্ড নং (সিঙ্গেল PDF)', 'Ward no (single PDF)')}<select value={wardOverride} onChange={e => setWardOverride(e.target.value)} className="rounded-xl bg-slate-950 border border-slate-800 px-3.5 py-2.5 text-sm">
-                  <option value="">{tr('ওয়ার্ড নির্বাচন করুন', 'Select ward')}</option>
-                  {[...new Set([wardOverride, ...geoOptions.ward].filter(Boolean))].map(value => <option key={value} value={value}>{value}</option>)}
-                </select></label>
+                <SuggestionInput label={tr('ভোট কেন্দ্র (সিঙ্গেল PDF)', 'Polling centre (single PDF)')} listId="center-options" value={centerOverride} options={geoOptions.center} onChange={setCenterOverride} placeholder={tr('কেন্দ্র নির্বাচন বা লিখুন', 'Choose or enter polling centre')} />
+                <SuggestionInput label={tr('ভোটার এলাকা (সিঙ্গেল PDF)', 'Voter area (single PDF)')} listId="area-options" value={areaOverride} options={geoOptions.area} onChange={setAreaOverride} placeholder={tr('এলাকা নির্বাচন বা লিখুন', 'Choose or enter voter area')} />
+                <SuggestionInput label={tr('ওয়ার্ড নং (সিঙ্গেল PDF)', 'Ward no (single PDF)')} listId="ward-options" value={wardOverride} options={geoOptions.ward} onChange={setWardOverride} placeholder={tr('ওয়ার্ড নির্বাচন বা লিখুন', 'Choose or enter ward')} />
                 <div className="md:col-span-2 rounded-xl border border-emerald-500/20 bg-emerald-500/5 px-3.5 py-3 text-xs text-emerald-200">
                   সিঙ্গেল PDF-তে কেন্দ্র, ভোটার এলাকা ও ওয়ার্ড সম্পাদনা করা যাবে। ব্যাচ PDF-তে প্রতিটি তালিকার নিজস্ব সংরক্ষিত তথ্য ব্যবহার হবে।
                 </div>
@@ -1111,7 +1138,7 @@ export default function App() {
           </div>
         )}
         {tab === 'settings' && (
-          <div className="max-w-3xl space-y-6">
+          <div className="max-w-5xl space-y-6">
             <div>
               <h2 className="text-2xl font-bold text-white">{tr('সেটিংস ও ব্যাকআপ', 'Settings & Backup')}</h2>
               <p className="text-sm text-slate-400">{tr('বাংলা ফন্ট, PDF মান ও পৃষ্ঠার ডিফল্ট বিন্যাস নিয়ন্ত্রণ করুন।', 'Configure Bengali font, PDF quality and default page layout.')}</p>
@@ -1125,7 +1152,11 @@ export default function App() {
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <label className="text-xs text-slate-300 flex flex-col gap-2">{tr('PDF মান', 'PDF quality')}
                   <select value={qualityDpi} onChange={e => setQualityDpi(Number(e.target.value))} className="rounded-xl bg-slate-950 border border-slate-800 px-3.5 py-2.5 text-sm">
-                    {[150, 200, 300].map(dpi => <option key={dpi} value={dpi}>{dpi} DPI</option>)}
+                    {[75, 100, 150, 200, 300].map(dpi => (
+                      <option key={dpi} value={dpi}>
+                        {dpi} DPI{dpi === 75 ? ' · fastest' : dpi === 200 ? ' · balanced' : dpi === 300 ? ' · highest detail' : ''}
+                      </option>
+                    ))}
                   </select>
                 </label>
                 <label className="text-xs text-slate-300 flex flex-col gap-2">{tr('ডিফল্ট পৃষ্ঠা সাইজ', 'Default page size')}
@@ -1144,6 +1175,7 @@ export default function App() {
                   </select>
                 </label>
               </div>
+              <p className="text-xs text-slate-400">{tr('দ্রুত ব্যবহারের জন্য ২০০ DPI ডিফল্ট। সর্বোচ্চ মানের জন্য ৩০০ DPI বেছে নিন; এতে PDF তৈরি বেশি সময় ও মেমোরি নিতে পারে।', '200 DPI is the speed-balanced default. Choose 300 DPI for maximum detail; it can take longer and use more memory.')}</p>
               <button onClick={handleSaveSettings} className="rounded-xl bg-emerald-700 hover:bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white">{tr('সেটিংস সংরক্ষণ', 'Save settings')}</button>
             </div>
             <div className="rounded-2xl border border-slate-800 bg-slate-900/60 p-5">

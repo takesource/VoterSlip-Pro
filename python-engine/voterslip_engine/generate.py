@@ -84,8 +84,10 @@ def _load_bangla_font_path():
         return path
     raise RuntimeError("বাংলা ফন্ট পাওয়া যায়নি। অ্যাপের fonts ফোল্ডার পুনরায় ইনস্টল করুন।")
 
-def _page_render_matrix(page_rect, quality_dpi: int = 300):
-    dpi = max(150, min(300, int(quality_dpi)))
+def _page_render_matrix(page_rect, quality_dpi: int = 200):
+    dpi = int(quality_dpi)
+    if dpi not in {75, 100, 150, 200, 300}:
+        raise ValueError("PDF মান 75, 100, 150, 200 অথবা 300 DPI হতে হবে")
     target_scale = dpi / 72.0
     max_scale = (MAX_RENDER_PIXELS / max(1.0, page_rect.width * page_rect.height)) ** 0.5
     scale = min(target_scale, max_scale)
@@ -194,7 +196,7 @@ def generate_slips_pdf(
     margin_mm: float = 5.0,
     gap_mm: float = 2.0,
     orientation: str = "auto",
-    quality_dpi: int = 300,
+    quality_dpi: int = 200,
 ):
     t0 = time.perf_counter()
     per_page = int(per_page)
@@ -290,7 +292,9 @@ def generate_slips_pdf(
             election_date_text = _format_bangla_date(
                 cand["election_date"] if "election_date" in cand.keys() else ""
             )
-            quality_dpi = max(150, min(300, int(quality_dpi)))
+            quality_dpi = int(quality_dpi)
+            if quality_dpi not in {75, 100, 150, 200, 300}:
+                raise ValueError("PDF মান 75, 100, 150, 200 অথবা 300 DPI হতে হবে")
             cached_page_no = None
             cached_page_image = None
             for idx, row in enumerate(crops_cursor):
@@ -476,7 +480,7 @@ def generate_batch_pdfs(
     margin_mm: float = 5.0,
     gap_mm: float = 2.0,
     orientation: str = "auto",
-    quality_dpi: int = 300,
+    quality_dpi: int = 200,
 ):
     t0 = time.perf_counter()
     per_page = int(per_page)

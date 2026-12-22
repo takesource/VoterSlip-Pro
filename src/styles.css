@@ -3,6 +3,24 @@
 @tailwind utilities;
 @font-face{font-family:'Noto Sans Bengali';src:url('/fonts/NotoSansBengali-Regular.ttf') format('truetype');font-weight:400;font-style:normal;font-display:swap}
 @font-face{font-family:'Noto Sans Bengali';src:url('/fonts/NotoSansBengali-Bold.ttf') format('truetype');font-weight:700;font-style:normal;font-display:swap}
-:root{font-family:'Noto Sans Bengali','Nirmala UI','Segoe UI',system-ui,sans-serif;font-synthesis:none;text-rendering:optimizeLegibility}
-body{font-family:'Noto Sans Bengali','Nirmala UI','Segoe UI',system-ui,sans-serif}
+:root{font-family:'Noto Sans Bengali','Nirmala UI','Segoe UI',system-ui,sans-serif;font-synthesis:none;text-rendering:optimizeLegibility;color-scheme:dark;background:#060913}
+html,body,#root{min-height:100%;margin:0}
+body{font-family:'Noto Sans Bengali','Nirmala UI','Segoe UI',system-ui,sans-serif;background:radial-gradient(ellipse at 75% -20%,rgba(16,185,129,.09),transparent 42%),#060913}
 input,select,textarea,button{font-family:inherit}
+input,select,textarea{transition:border-color .16s ease,box-shadow .16s ease,background-color .16s ease}
+input:focus,select:focus,textarea:focus{outline:none;border-color:rgba(52,211,153,.65);box-shadow:0 0 0 3px rgba(16,185,129,.12)}
+input::placeholder{color:#64748b}
+button{transition:filter .15s ease,transform .15s ease,box-shadow .15s ease}
+button:not(:disabled):active{transform:translateY(1px)}
+button:disabled{cursor:not-allowed}
+::selection{background:rgba(16,185,129,.3);color:#f8fafc}
+.app-shell{background:transparent}
+.app-sidebar{background:linear-gradient(180deg,rgba(10,16,31,.98),rgba(7,11,22,.98));box-shadow:10px 0 36px rgba(0,0,0,.16)}
+.app-main{background-image:radial-gradient(ellipse at 85% 0,rgba(14,165,233,.035),transparent 35%)}
+.app-main::-webkit-scrollbar{width:9px}
+.app-main::-webkit-scrollbar-thumb{background:#263246;border:2px solid #080d18;border-radius:999px}
+.suggestion-field{min-width:0}
+.suggestion-field input{width:100%;min-width:0}
+.suggestion-hint{min-height:1em;color:#718096;font-size:10px}
+[class*="rounded-2xl"][class*="border-slate-800"][class*="bg-slate-900"]{box-shadow:0 10px 30px rgba(0,0,0,.12)}
+@media(max-width:720px){.app-sidebar{width:4.5rem;padding:.75rem}.app-sidebar h1,.app-sidebar p,.app-sidebar nav button:not(:hover),.app-sidebar .mt-8,.app-sidebar>div:last-child{font-size:0}.app-sidebar nav button{justify-content:center;padding:.75rem}.app-main{padding:1rem}}

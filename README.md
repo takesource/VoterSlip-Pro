@@ -196,3 +196,10 @@ These are measured container results, not a Windows-PC performance guarantee. Re
 - PDF metadata is normalized as Unicode NFC and control-character trimmed before rendering.
 - Election dates entered from the candidate date control are displayed as Bengali DD-MM-YYYY values (for example `২২-১২-২০২৬`) instead of raw ISO text.
 - Template mode and the default slip layout both render the same centre, area, ward and election-date values.
+
+## Import entry and performance
+
+- District, upazila, union, ward, polling-centre and voter-area controls offer saved values as suggestions while allowing new text to be entered. A successful import persists new values for later use.
+- Required import fields are checked in the UI before the engine call, so empty area/ward values do not produce a remote RPC error.
+- The PDF quality settings provide 75, 100, 150, 200 and 300 DPI; 75 DPI is fastest, 200 DPI is the balanced default, and 300 DPI provides the highest detail. Crop sample previews use 200 DPI.
+- The desktop UI uses keyboard-focus feedback, compact mobile navigation and responsive panels while retaining the existing dark theme.
