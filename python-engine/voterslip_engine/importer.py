@@ -250,7 +250,7 @@ def preview_voter_pdf(
         doc.close()
 
 
-def preview_crop_samples(file_path: str, skip_first_page: bool = True, sample_count: int = 3):
+def preview_crop_samples(file_path: str, skip_first_page: bool = True, sample_count: int = 1):
     """Return only a few representative, high-resolution voter crop previews."""
     source = Path(file_path).expanduser().resolve()
     if not source.is_file() or source.suffix.lower() != ".pdf":

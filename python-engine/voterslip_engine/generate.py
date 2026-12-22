@@ -16,6 +16,7 @@ from .db import get_conn
 from .layout import compute_auto_grid
 
 PAGE_SIZES = {"A4": A4, "LEGAL": legal, "LETTER": letter}
+MAX_RENDER_PIXELS = 16_000_000
 DEFAULT_TEMPLATE_LAYOUT = {
     "voter": {"x": 0, "y": 64, "w": 68, "h": 32},
     "center": {"x": 1, "y": 49, "w": 66, "h": 7},
@@ -52,40 +53,28 @@ def _normalize_template_layout(value):
     return result
 
 def _load_bangla_font():
-    """Prefer fonts bundled with the app, then common Windows Bangla fonts."""
-    module_dir = os.path.dirname(os.path.abspath(__file__))
-    candidates = [
-        os.path.join(module_dir, "fonts", "NotoSansBengali-Regular.ttf"),
-        os.path.join(module_dir, "fonts", "NotoSansBengali-Bold.ttf"),
-        r"C:\Windows\Fonts\Nirmala.ttf",
-        r"C:\Windows\Fonts\kalpurush.ttf",
-        r"C:\Windows\Fonts\Vrinda.ttf",
-    ]
-    for path in candidates:
-        if os.path.isfile(path):
-            try:
-                if "BanglaFont" not in pdfmetrics.getRegisteredFontNames():
-                    pdfmetrics.registerFont(TTFont("BanglaFont", path))
-                return "BanglaFont"
-            except Exception:
-                continue
-    raise RuntimeError("বাংলা ফন্ট পাওয়া যায়নি। অ্যাপের fonts ফোল্ডার পুনরায় ইনস্টল করুন।")
+    """Register the bundled Bengali font so the PDF always carries Noto Sans Bengali."""
+    path = _load_bangla_font_path()
+    if "BanglaFont" not in pdfmetrics.getRegisteredFontNames():
+        pdfmetrics.registerFont(TTFont("BanglaFont", path))
+    return "BanglaFont"
 
 def _load_bangla_font_path():
     module_dir = os.path.dirname(os.path.abspath(__file__))
-    candidates = [
-        os.path.join(module_dir, "fonts", "NotoSansBengali-Regular.ttf"),
-        os.path.join(module_dir, "fonts", "NotoSansBengali-Bold.ttf"),
-        r"C:\Windows\Fonts\Nirmala.ttf",
-        r"C:\Windows\Fonts\kalpurush.ttf",
-        r"C:\Windows\Fonts\Vrinda.ttf",
-    ]
-    for path in candidates:
-        if os.path.isfile(path):
-            return path
+    path = os.path.join(module_dir, "fonts", "NotoSansBengali-Regular.ttf")
+    if os.path.isfile(path):
+        return path
     raise RuntimeError("বাংলা ফন্ট পাওয়া যায়নি। অ্যাপের fonts ফোল্ডার পুনরায় ইনস্টল করুন।")
 
-@lru_cache(maxsize=256)
+def _page_render_matrix(page_rect, quality_dpi: int = 300):
+    dpi = max(150, min(300, int(quality_dpi)))
+    target_scale = dpi / 72.0
+    max_scale = (MAX_RENDER_PIXELS / max(1.0, page_rect.width * page_rect.height)) ** 0.5
+    scale = min(target_scale, max_scale)
+    return fitz.Matrix(scale, scale)
+
+
+@lru_cache(maxsize=64)
 def _bengali_image_reader(text: str, font_size: float, px_width: int,
                          px_height: int, align: str, wrap: bool):
     """Cache repeated Bengali label/candidate artwork across every slip."""
@@ -95,19 +84,15 @@ def _bengali_image_reader(text: str, font_size: float, px_width: int,
     font_path = _load_bangla_font_path()
     scale = 4
     font = ImageFont.truetype(font_path, max(8, int(font_size * scale)))
-    use_raqm = bool(pil_features.check("raqm"))
+    if not pil_features.check("raqm"):
+        raise RuntimeError("বাংলা PDF তৈরির জন্য HarfBuzz/Raqm সমর্থিত Pillow প্রয়োজন।")
 
     def shaped_bbox(candidate_font, value):
-        return (candidate_font.getbbox(value, language="bn") if use_raqm
-                else candidate_font.getbbox(value))
+        return candidate_font.getbbox(value, language="bn")
 
     def shaped_draw(draw_object, position, value, candidate_font):
-        if use_raqm:
-            draw_object.text(position, value, font=candidate_font,
-                             fill=(0, 0, 0, 255), language="bn", stroke_width=0)
-        else:
-            draw_object.text(position, value, font=candidate_font,
-                             fill=(0, 0, 0, 255), stroke_width=0)
+        draw_object.text(position, value, font=candidate_font,
+                         fill=(0, 0, 0, 255), language="bn", stroke_width=0)
 
     def lines_for_font(candidate_font):
         if not wrap:
@@ -153,8 +138,7 @@ def _bengali_image_reader(text: str, font_size: float, px_width: int,
     draw = ImageDraw.Draw(image)
     top = max(0, (px_height - line_height * len(lines)) // 2)
     for index, line in enumerate(lines):
-        bbox = (draw.textbbox((0, 0), line, font=font, language="bn") if use_raqm
-                else draw.textbbox((0, 0), line, font=font))
+        bbox = draw.textbbox((0, 0), line, font=font, language="bn")
         text_width = bbox[2] - bbox[0]
         tx = 0 if align == "left" else max(0, (px_width - text_width) // 2)
         shaped_draw(draw, (tx, top + index * line_height), line, font)
@@ -187,6 +171,20 @@ def _draw_text(c, x: float, y: float, text: str):
     _draw_bengali_image(c, x, y - size * 0.12, max(size * 28, 40), max(size * 1.5, 12),
                         text, size, "left", wrap=False)
 
+
+def _draw_hidden_unicode_text(c, x: float, y: float, font_name: str, values):
+    """Keep actual Unicode text searchable while the shaped raster remains visible."""
+    lines = [str(value or "").strip() for value in values if str(value or "").strip()]
+    if not lines:
+        return
+    text = c.beginText(x, y)
+    text.setFont(font_name, 1)
+    text.setTextRenderMode(3)
+    for line in lines:
+        text.textLine(line)
+    c.drawText(text)
+
+
 def _safe_filename(name: str) -> str:
     return (re.sub(r'[\\/*?:"<>|]+', '_', str(name or '')).strip(' .')[:80] or 'unnamed')
 
@@ -202,6 +200,7 @@ def generate_slips_pdf(
     margin_mm: float = 5.0,
     gap_mm: float = 2.0,
     orientation: str = "auto",
+    quality_dpi: int = 300,
 ):
     t0 = time.perf_counter()
     per_page = int(per_page)
@@ -224,7 +223,8 @@ def generate_slips_pdf(
         metadata_mode = {"page_num", "crop_geometry"}.issubset(crop_columns)
         if metadata_mode:
             crops_cursor = conn.execute(
-                "SELECT page_num, crop_geometry, image_path FROM voter_crops WHERE import_id = ? ORDER BY slot_index ASC",
+                "SELECT page_num, crop_geometry, image_path, original_serial "
+                "FROM voter_crops WHERE import_id = ? ORDER BY slot_index ASC",
                 (import_id,)
             )
             source_path = str(imp["source_path"] or "")
@@ -293,10 +293,11 @@ def generate_slips_pdf(
             ward_text = str(imp["ward"] if ward_override is None else ward_override)
             area_text = str(imp["voter_area"] if voter_area_override is None else voter_area_override)
             center_text = str((imp["polling_center"] or "") if polling_center is None else polling_center)
-            render_matrix = fitz.Matrix(1.5, 1.5)  # 108 DPI, tuned for multi-up slip output
+            quality_dpi = max(150, min(300, int(quality_dpi)))
             cached_page_no = None
             cached_page_image = None
             for idx, row in enumerate(crops_cursor):
+                voter_serial = str(row["original_serial"] or "") if metadata_mode else ""
                 if metadata_mode:
                     geometry = json.loads(row["crop_geometry"] or "{}")
                     page_no = int(row["page_num"]) - 1
@@ -311,7 +312,8 @@ def generate_slips_pdf(
                         if cached_page_image is not None:
                             cached_page_image.close()
                         page_pix = source_page.get_pixmap(
-                            matrix=render_matrix, alpha=False, annots=False
+                            matrix=_page_render_matrix(page_rect, quality_dpi),
+                            alpha=False, annots=False
                         )
                         cached_page_image = Image.frombytes(
                             "RGB", (page_pix.width, page_pix.height), page_pix.samples
@@ -366,6 +368,13 @@ def generate_slips_pdf(
                             c, text_x, text_y, text_w, text_h,
                             combined, max_font=18.0, align="left"
                         )
+                    _draw_hidden_unicode_text(c, x + 2, y + 2, font_name, (
+                        voter_serial, cand["name"], cand["position"], cand["symbol_name"],
+                        f"ভোট কেন্দ্র: {center_text}",
+                        f"ভোটার এলাকা: {area_text}",
+                        f"ওয়ার্ড নং: {ward_text}",
+                        f"ভোট গ্রহণের তারিখ: {cand['election_date'] or ''}" if "election_date" in cand.keys() else "",
+                    ))
                     continue
 
                 c.setLineWidth(0.75)
@@ -416,6 +425,12 @@ def generate_slips_pdf(
     
                 c.setLineWidth(0.4)
                 c.line(x + left_col_w, y, x + left_col_w, header_y)
+                _draw_hidden_unicode_text(c, x + 2, y + 2, font_name, (
+                    voter_serial, cand["name"], cand["position"], cand["symbol_name"],
+                    f"ভোট কেন্দ্র: {center_text}",
+                    f"ভোটার এলাকা: {area_text}",
+                    f"ওয়ার্ড নং: {ward_text}",
+                ))
     
             c.save()
             os.replace(temp_path, output_path)
@@ -451,6 +466,7 @@ def generate_batch_pdfs(
     margin_mm: float = 5.0,
     gap_mm: float = 2.0,
     orientation: str = "auto",
+    quality_dpi: int = 300,
 ):
     t0 = time.perf_counter()
     per_page = int(per_page)
@@ -492,6 +508,7 @@ def generate_batch_pdfs(
                 margin_mm=margin_mm,
                 gap_mm=gap_mm,
                 orientation=orientation,
+                quality_dpi=quality_dpi,
             )
             results.append(res)
         except Exception as exc:

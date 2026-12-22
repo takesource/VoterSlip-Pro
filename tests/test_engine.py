@@ -10,6 +10,7 @@ from PIL import Image, ImageDraw
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "python-engine"))
 from voterslip_engine.generate import (
+    _page_render_matrix,
     _load_bangla_font_path,
     _normalize_template_layout,
     _safe_filename,
@@ -107,6 +108,20 @@ class EngineValidationTests(unittest.TestCase):
         for text in conjuncts:
             self.assertTrue(text)
 
+    def test_bengali_rendering_fails_instead_of_using_unshaped_fallback(self):
+        from voterslip_engine import generate as generate_module
+        with patch.object(generate_module.pil_features, "check", return_value=False):
+            with self.assertRaisesRegex(RuntimeError, "HarfBuzz/Raqm"):
+                generate_module._bengali_image_reader("যুক্তাক্ষর", 12, 400, 80, "left", False)
+
+    def test_pdf_source_page_render_uses_high_quality_with_a_memory_cap(self):
+        from fitz import Rect
+        normal = _page_render_matrix(Rect(0, 0, 595.27, 841.89), 300)
+        self.assertAlmostEqual(normal.a, 300 / 72, places=5)
+        huge = _page_render_matrix(Rect(0, 0, 10000, 10000), 300)
+        self.assertLess(huge.a, normal.a)
+        self.assertLessEqual((10000 * huge.a) ** 2, 16_000_000)
+
     def test_template_layout_clamps_boxes_inside_slip(self):
         layout = _normalize_template_layout({
             "voter": {"x": 95, "y": -10, "w": 20, "h": 30},
@@ -187,6 +202,8 @@ class EngineValidationTests(unittest.TestCase):
                     conn.close()
             self.assertEqual([row["original_serial"] for row in rows], ["০০০১", "০০০২"])
             self.assertEqual([row["slot_index"] for row in rows], [1, 2])
+            preview = preview_crop_samples(pdf_path, skip_first_page=False)
+            self.assertEqual(preview["sample_count"], 1)
 
     def test_pdf_preview_returns_image_and_grid_cells(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -246,6 +263,9 @@ class EngineValidationTests(unittest.TestCase):
             with fitz.open(output_path) as document:
                 self.assertGreater(document[0].rect.width, document[0].rect.height)
                 self.assertGreaterEqual(len(document[0].get_images()), 2)
+                self.assertTrue(any("NotoSansBengali" in font[3]
+                                    for font in document[0].get_fonts(full=True)))
+                self.assertIn("ভোট কেন্দ্র:", document[0].get_text())
             with fitz.open(portrait_path) as document:
                 self.assertLess(document[0].rect.width, document[0].rect.height)
 
@@ -299,6 +319,60 @@ class EngineValidationTests(unittest.TestCase):
                 db.init_db()
                 db.set_setting("storage_root", os.path.join(directory, "VoterData"))
                 self.assertEqual(db.get_setting("storage_root"), os.path.join(directory, "VoterData"))
+
+    def test_database_backup_and_restore_round_trip(self):
+        with tempfile.TemporaryDirectory() as directory:
+            db_path = os.path.join(directory, "settings.db")
+            backup_path = os.path.join(directory, "backup.sqlite3")
+            with patch.object(db, "APP_DIR", directory), patch.object(db, "DB_PATH", db_path), \
+                    patch.object(db, "CROPS_DIR", os.path.join(directory, "crops")):
+                db.init_db()
+                db.set_setting("quality_dpi", "200")
+                db.backup_database(backup_path)
+                db.set_setting("quality_dpi", "150")
+                db.restore_database(backup_path)
+                self.assertEqual(db.get_setting("quality_dpi"), "200")
+
+    def test_pdf_settings_round_trip_and_validation(self):
+        from voterslip_engine import rpc
+        with tempfile.TemporaryDirectory() as directory:
+            with patch.object(db, "APP_DIR", directory), patch.object(
+                    db, "DB_PATH", os.path.join(directory, "settings.db")), patch.object(
+                    db, "CROPS_DIR", os.path.join(directory, "crops")):
+                db.init_db()
+                with patch.object(rpc, "get_conn", db.get_conn):
+                    rpc.handle_request("save_pdf_settings", {
+                        "quality_dpi": 200, "default_page_size": "LEGAL",
+                        "default_orientation": "landscape", "default_per_page": 6,
+                    })
+                    settings = rpc.handle_request("get_settings", {})
+                    self.assertEqual(settings["quality_dpi"], 200)
+                    self.assertEqual(settings["default_page_size"], "LEGAL")
+                    self.assertEqual(settings["default_orientation"], "landscape")
+                    self.assertEqual(settings["default_per_page"], 6)
+                    with self.assertRaises(ValueError):
+                        rpc.handle_request("save_pdf_settings", {"quality_dpi": 175})
+
+    def test_candidate_duplicate_is_blocked_but_existing_profile_can_be_edited(self):
+        from voterslip_engine import rpc
+        with tempfile.TemporaryDirectory() as directory:
+            db_path = os.path.join(directory, "candidates.db")
+            with patch.object(db, "APP_DIR", directory), patch.object(db, "DB_PATH", db_path), \
+                    patch.object(db, "CROPS_DIR", os.path.join(directory, "crops")):
+                db.init_db()
+                with patch.object(rpc, "get_conn", db.get_conn):
+                    created = rpc.handle_request("save_candidate", {
+                        "name": "পরীক্ষার্থী", "position": "সদস্য", "symbol_name": "প্রতীক"
+                    })
+                    with self.assertRaisesRegex(ValueError, "আগে থেকেই রয়েছে"):
+                        rpc.handle_request("save_candidate", {
+                            "name": "  পরীক্ষার্থী ", "position": "সদস্য", "symbol_name": "প্রতীক"
+                        })
+                    edited = rpc.handle_request("save_candidate", {
+                        "id": created["id"], "name": "পরীক্ষার্থী",
+                        "position": "সদস্য", "symbol_name": "প্রতীক"
+                    })
+                self.assertTrue(edited["updated"])
 
     def test_batch_generation_forwards_current_metadata_to_single_export(self):
         import sqlite3

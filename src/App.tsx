@@ -12,6 +12,8 @@ declare global {
       pickPdf: () => Promise<string | null>;
       pickImage: () => Promise<string | null>;
       pickSavePdf: (defaultName?: string) => Promise<string | null>;
+      pickSaveBackup: () => Promise<string | null>;
+      pickDatabaseBackup: () => Promise<string | null>;
       pickFolder: () => Promise<string | null>;
       openInFolder: (filePath: string) => Promise<void>;
     };
@@ -34,7 +36,7 @@ const localFileUrl = (filePath: string) => {
 };
 
 export default function App() {
-  const [tab, setTab] = useState<'import' | 'locations' | 'candidates' | 'generate'>('import');
+  const [tab, setTab] = useState<'import' | 'locations' | 'candidates' | 'generate' | 'settings'>('import');
   const [uiLang, setUiLang] = useState<'bn' | 'en'>('bn');
   const tr = (bn: string, en: string) => uiLang === 'bn' ? bn : en;
   const [imports, setImports] = useState<any[]>([]);
@@ -57,14 +59,11 @@ export default function App() {
   const [voterArea, setVoterArea] = useState('চর বগা');
   const [gender, setGender] = useState<'male' | 'female'>('male');
   const [skipFirstPage, setSkipFirstPage] = useState(true);
-  const [cropTopPct, setCropTopPct] = useState(3);
-  const [cropBottomPct, setCropBottomPct] = useState(3);
-  const [cropLeftPct, setCropLeftPct] = useState(2.5);
-  const [cropRightPct, setCropRightPct] = useState(2.5);
-  const [autoTrimCrop, setAutoTrimCrop] = useState(true);
   const [previewLoading, setPreviewLoading] = useState(false);
   const [cropSamples, setCropSamples] = useState<any[]>([]);
   const [storageRoot, setStorageRoot] = useState('');
+  const [qualityDpi, setQualityDpi] = useState(300);
+  const settingsLoaded = useRef(false);
   const [filterDistrict, setFilterDistrict] = useState('');
   const [filterUpazila, setFilterUpazila] = useState('');
   const [filterUnion, setFilterUnion] = useState('');
@@ -156,6 +155,13 @@ export default function App() {
       setCandidates(cands || []);
       setStats(st || { imports: 0, crops: 0, candidates: 0 });
       setStorageRoot(settings?.storage_root || '');
+      if (!settingsLoaded.current) {
+        setQualityDpi(settings?.quality_dpi || 300);
+        setPageSize(settings?.default_page_size || 'A4');
+        setPerPage(settings?.default_per_page || 4);
+        setOrientation(settings?.default_orientation || 'auto');
+        settingsLoaded.current = true;
+      }
       if (imps?.length && !selImport) {
         setSelImport(imps[0].id);
         setDistrict(imps[0].district || '');
@@ -185,7 +191,7 @@ export default function App() {
     try {
       // Only render up to three voter examples. Do not render/show the full page grid.
       const samples = await window.api.rpc('preview_crop_samples', {
-        file_path: path, skip_first_page: skipFirstPage, sample_count: 3
+        file_path: path, skip_first_page: skipFirstPage, sample_count: 1
       });
       setCropSamples(samples?.samples || []);
     } catch (e: any) {
@@ -209,7 +215,7 @@ export default function App() {
       if (filterWard && i.ward !== filterWard) return false;
       if (filterCenter && i.polling_center !== filterCenter) return false;
       if (!searchGeo.trim()) return true;
-      const hay = `${i.district} ${i.upazila} ${i.union_name} ${i.ward} ${i.polling_center || ''} ${i.voter_area}`.toLowerCase();
+      const hay = `${i.file_name || ''} ${i.district} ${i.upazila} ${i.union_name} ${i.ward} ${i.polling_center || ''} ${i.voter_area}`.toLowerCase();
       return hay.includes(searchGeo.trim().toLowerCase());
     });
   }, [imports, filterGender, searchGeo, filterDistrict, filterUpazila, filterUnion, filterWard, filterCenter]);
@@ -275,12 +281,7 @@ export default function App() {
       const res = await window.api.rpc('import_pdf', {
         file_path: pdfPath, district, upazila, union_name: unionName,
         ward, polling_center: pollingCenter, voter_area: voterArea,
-        gender, cols: 0, rows: 0, skip_first_page: skipFirstPage, dpi: 155,
-        crop_top_pct: cropTopPct / 100,
-        crop_bottom_pct: cropBottomPct / 100,
-        crop_left_pct: cropLeftPct / 100,
-        crop_right_pct: cropRightPct / 100,
-        auto_trim_crop: autoTrimCrop
+        gender, cols: 0, rows: 0, skip_first_page: skipFirstPage, dpi: 155
       });
       setStatus({ type: res.duplicate ? 'warn' : 'ok', text: res.message });
       await loadAll();
@@ -326,7 +327,7 @@ export default function App() {
         import_id: selImport, candidate_id: selCandidate, output_path: outPath,
         per_page: perPage, page_size: pageSize, margin_mm: marginMm, gap_mm: gapMm,
         polling_center: centerOverride, voter_area: areaOverride, ward: wardOverride,
-        orientation
+        orientation, quality_dpi: qualityDpi
       });
       setStatus({
         type: 'ok',
@@ -352,7 +353,7 @@ export default function App() {
       const res = await window.api.rpc('generate_batch_pdfs', {
         import_ids: batchIds, candidate_id: selCandidate, output_dir: outDir,
         per_page: perPage, page_size: pageSize, margin_mm: marginMm, gap_mm: gapMm,
-        orientation
+        orientation, quality_dpi: qualityDpi
       });
       setStatus({
         type: res.failed?.length ? 'warn' : 'ok',
@@ -363,6 +364,45 @@ export default function App() {
       setStatus({ type: 'err', text: 'ব্যাচ এরর: ' + e.message });
     } finally {
       setBusy(false);
+    }
+  };
+
+  const handleSaveSettings = async () => {
+    try {
+      await window.api.rpc('save_pdf_settings', {
+        quality_dpi: qualityDpi,
+        default_page_size: pageSize,
+        default_per_page: perPage,
+        default_orientation: orientation
+      });
+      setStatus({ type: 'ok', text: tr('PDF সেটিংস সংরক্ষিত হয়েছে।', 'PDF settings saved.') });
+    } catch (e: any) {
+      setStatus({ type: 'err', text: tr('সেটিংস সংরক্ষণ হয়নি: ', 'Settings were not saved: ') + e.message });
+    }
+  };
+
+  const handleDatabaseBackup = async () => {
+    const outputPath = await window.api.pickSaveBackup();
+    if (!outputPath) return;
+    try {
+      await window.api.rpc('backup_database', { output_path: outputPath });
+      setStatus({ type: 'ok', text: tr('ডাটাবেস ব্যাকআপ তৈরি হয়েছে। PDF ফাইলগুলো তাদের সংরক্ষণ ফোল্ডারে আলাদাভাবে রাখুন।', 'Database backup created. Keep source PDFs in their storage folder separately.'), filePath: outputPath });
+    } catch (e: any) {
+      setStatus({ type: 'err', text: tr('ব্যাকআপ তৈরি হয়নি: ', 'Backup failed: ') + e.message });
+    }
+  };
+
+  const handleDatabaseRestore = async () => {
+    const inputPath = await window.api.pickDatabaseBackup();
+    if (!inputPath) return;
+    if (!window.confirm(tr('বর্তমান তালিকা ও প্রার্থী ডাটাবেস ব্যাকআপ দিয়ে প্রতিস্থাপন হবে। চালিয়ে যাবেন?', 'The current lists and candidates database will be replaced by this backup. Continue?'))) return;
+    try {
+      await window.api.rpc('restore_database', { input_path: inputPath });
+      settingsLoaded.current = false;
+      await loadAll();
+      setStatus({ type: 'ok', text: tr('ডাটাবেস Restore সম্পন্ন হয়েছে।', 'Database restore completed.') });
+    } catch (e: any) {
+      setStatus({ type: 'err', text: tr('Restore ব্যর্থ: ', 'Restore failed: ') + e.message });
     }
   };
 
@@ -513,6 +553,7 @@ export default function App() {
               { id: 'locations', label: tr('জেলা / উপজেলা / কেন্দ্র', 'District / Area Hierarchy'), icon: MapPin },
               { id: 'candidates', label: tr('প্রার্থী প্রোফাইল', 'Candidate Profiles'), icon: Users },
               { id: 'generate', label: tr('স্লিপ ও ব্যাচ PDF', 'Slip & Batch PDF'), icon: Printer },
+              { id: 'settings', label: tr('সেটিংস ও ব্যাকআপ', 'Settings & Backup'), icon: SlidersHorizontal },
             ].map(item => {
               const Icon = item.icon;
               const active = tab === item.id;
@@ -616,41 +657,14 @@ export default function App() {
                 <input type="checkbox" checked={skipFirstPage} onChange={e => setSkipFirstPage(e.target.checked)} className="accent-emerald-500" />
                 প্রথম পৃষ্ঠা কভার/নির্দেশনা হলে বাদ দিন
               </label>
-              <div className="sm:col-span-2 xl:col-span-3 rounded-xl border border-slate-800 bg-slate-950 p-3">
-                <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <div className="text-sm font-semibold text-slate-200">{tr('ভোটার তথ্য ক্রপের সীমা', 'Voter information crop margins')}</div>
-                    <div className="text-xs text-slate-500">{tr('প্রতি দিক কতটুকু কাটবে (%) নির্ধারণ করুন', 'Set how much to exclude from each side (%)')}</div>
-                  </div>
-                  <label className="flex items-center gap-2 text-xs text-slate-400">
-                    <input type="checkbox" checked={autoTrimCrop} onChange={e => setAutoTrimCrop(e.target.checked)} className="accent-emerald-500" />
-                    {tr('অতিরিক্ত সাদা জায়গা স্বয়ংক্রিয়ভাবে কাটুন', 'Automatically trim extra blank area')}
-                  </label>
-                </div>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                  {[
-                    [tr('উপরে', 'Top'), cropTopPct, setCropTopPct],
-                    [tr('নিচে', 'Bottom'), cropBottomPct, setCropBottomPct],
-                    [tr('বামে', 'Left'), cropLeftPct, setCropLeftPct],
-                    [tr('ডানে', 'Right'), cropRightPct, setCropRightPct]
-                  ].map(([label, value, setter]: any) => (
-                    <label key={label} className="text-xs text-slate-400 flex flex-col gap-1.5">
-                      {label} ({value}%)
-                      <input type="range" min={0} max={20} step={0.5} value={value} onChange={e => setter(Number(e.target.value))} className="accent-emerald-500" />
-                    </label>
-                  ))}
-                </div>
-              </div>
               {previewLoading && <div className="sm:col-span-2 xl:col-span-3 text-xs text-emerald-300">মূল PDF থেকে নমুনা ভোটার ক্রপ তৈরি হচ্ছে...</div>}
               {cropSamples.length > 0 && (
                 <div className="sm:col-span-2 xl:col-span-3 rounded-xl border border-emerald-500/20 bg-slate-950 p-4">
                   <div className="mb-3 flex items-center justify-between gap-3">
-                    <div><div className="text-sm font-semibold text-emerald-300">{tr('নমুনা ভোটার ক্রপ (সর্বোচ্চ ৩টি)', 'Sample voter crops (maximum 3)')}</div><div className="text-xs text-slate-500">{tr('সব ভোটার দেখানো হয় না। মূল PDF থেকে ৩০০ DPI-তে নমুনা তৈরি হয়।', 'Only a few samples are shown. Samples are rendered from the source PDF at 300 DPI.')}</div></div>
+                    <div><div className="text-sm font-semibold text-emerald-300">{tr('নমুনা ভোটার ক্রপ', 'Sample voter crop')}</div><div className="text-xs text-slate-500">{tr('একজন ভোটারের পৃথক সীমানা দেখুন; পাশের ভোটারের তথ্য যুক্ত হবে না।', 'Preview one voter within its own bounds; neighbouring voter data is excluded.')}</div></div>
                     <Eye size={17} className="text-emerald-400" />
                   </div>
-                  <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-                    {cropSamples.slice(0, 3).map((sample: any) => <div key={`${sample.page}-${sample.serial}`} className="rounded-lg border border-slate-700 bg-white p-2"><div className="mb-1 text-[11px] font-semibold text-slate-700">{tr('ক্রমিক', 'Serial')} {sample.serial} · {tr('পৃষ্ঠা', 'Page')} {sample.page}</div><img src={sample.data_url} alt={`Voter ${sample.serial}`} className="max-h-48 w-full object-contain" /></div>)}
-                  </div>
+                  {cropSamples.slice(0, 1).map((sample: any) => <div key={`${sample.page}-${sample.serial}`} className="rounded-lg border border-slate-700 bg-white p-2"><div className="mb-1 text-[11px] font-semibold text-slate-700">{tr('ক্রমিক', 'Serial')} {sample.serial} · {tr('পৃষ্ঠা', 'Page')} {sample.page}</div><img src={sample.data_url} alt={`Voter ${sample.serial}`} className="max-h-48 w-full object-contain" /></div>)}
                 </div>
               )}
               <button disabled={busy} onClick={handleImport} className="sm:col-span-2 xl:col-span-3 px-5 py-3 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 font-semibold text-sm text-white disabled:opacity-50">
@@ -664,7 +678,7 @@ export default function App() {
             <div className="flex items-center justify-between gap-4">
               <div className="relative flex-1 max-w-md">
                 <Search size={16} className="absolute left-3.5 top-3 text-slate-400" />
-                <input value={searchGeo} onChange={e => setSearchGeo(e.target.value)} placeholder={tr('ইউনিয়ন, ওয়ার্ড, ভোট কেন্দ্র বা এলাকা খুঁজুন...', 'Search union, ward, polling centre or area...')} className="w-full rounded-xl bg-slate-900 border border-slate-800 pl-10 pr-4 py-2.5 text-sm outline-none focus:border-emerald-500" />
+                <input value={searchGeo} onChange={e => setSearchGeo(e.target.value)} placeholder={tr('PDF ফাইল, ইউনিয়ন, ওয়ার্ড, কেন্দ্র বা এলাকা খুঁজুন...', 'Search PDF, union, ward, centre or area...')} className="w-full rounded-xl bg-slate-900 border border-slate-800 pl-10 pr-4 py-2.5 text-sm outline-none focus:border-emerald-500" />
               </div>
               <div className="flex gap-1.5 bg-slate-900 p-1 rounded-xl border border-slate-800">
                 {(['all', 'male', 'female'] as const).map(g => (
@@ -703,6 +717,7 @@ export default function App() {
                     <th className="p-3.5">{tr('ভোট কেন্দ্র', 'Polling centre')}</th>
                     <th className="p-3.5">{tr('এলাকা', 'Area')}</th>
                     <th className="p-3.5">{tr('লিঙ্গ', 'Gender')}</th>
+                    <th className="p-3.5">{tr('ক্রমিক যাচাই', 'Serial check')}</th>
                     <th className="p-3.5">{tr('স্লিপ', 'Slips')}</th>
                     <th className="p-3.5 text-right">{tr('ব্যবস্থাপনা', 'Actions')}</th>
                   </tr>
@@ -718,6 +733,12 @@ export default function App() {
                         <span className={`px-2.5 py-1 rounded-full text-xs ${imp.gender === 'male' ? 'bg-sky-500/15 text-sky-300' : 'bg-pink-500/15 text-pink-300'}`}>
                           {imp.gender === 'male' ? 'পুরুষ' : 'মহিলা'}
                         </span>
+                      </td>
+                      <td className="p-3.5 text-xs">
+                        <div className="text-emerald-300">{imp.serial_verified_count || 0} {tr('যাচাইকৃত', 'verified')}</div>
+                        <div className={imp.duplicate_serial_count ? 'text-rose-300' : 'text-slate-500'}>
+                          {imp.duplicate_serial_count ? `${imp.duplicate_serial_count} ${tr('ডুপ্লিকেট', 'duplicates')}` : `${imp.serial_unverified_count || 0} ${tr('অযাচাইকৃত', 'unverified')}`}
+                        </div>
                       </td>
                       <td className="p-3.5 font-semibold text-emerald-400">{imp.total_crops}</td>
                       <td className="p-3.5">
@@ -943,7 +964,7 @@ export default function App() {
                   {candidates.map(c => <option key={c.id} value={c.id}>{c.name} ({c.symbol_name})</option>)}
                 </select></label>
                 <label className="text-xs text-slate-300 flex flex-col gap-2">{tr('প্রতি পৃষ্ঠায় স্লিপ সংখ্যা', 'Slips per page')}<select value={perPage} onChange={e => setPerPage(Number(e.target.value))} className="rounded-xl bg-slate-950 border border-slate-800 px-3.5 py-2.5 text-sm">
-                  {[1, 4, 6, 8, 10].map(n => <option key={n} value={n}>{tr(`প্রতি পেজে ${n}টি স্লিপ (অটো অ্যাডজাস্ট)`, `${n} slips per page (auto-fit)`)}</option>)}
+                  {[1, 2, 4, 6, 8, 10].map(n => <option key={n} value={n}>{tr(`প্রতি পেজে ${n}টি স্লিপ (অটো অ্যাডজাস্ট)`, `${n} slips per page (auto-fit)`)}</option>)}
                 </select></label>
                 <label className="text-xs text-slate-300 flex flex-col gap-2">{tr('পেপার সাইজ', 'Paper Size')}<select value={pageSize} onChange={e => setPageSize(e.target.value)} className="rounded-xl bg-slate-950 border border-slate-800 px-3.5 py-2.5 text-sm">
                   <option value="A4">{tr('A4 পেজ', 'A4')}</option>
@@ -1058,6 +1079,52 @@ export default function App() {
                     </button>
                   );
                 })}
+              </div>
+            </div>
+          </div>
+        )}
+        {tab === 'settings' && (
+          <div className="max-w-3xl space-y-6">
+            <div>
+              <h2 className="text-2xl font-bold text-white">{tr('সেটিংস ও ব্যাকআপ', 'Settings & Backup')}</h2>
+              <p className="text-sm text-slate-400">{tr('বাংলা ফন্ট, PDF মান ও পৃষ্ঠার ডিফল্ট বিন্যাস নিয়ন্ত্রণ করুন।', 'Configure Bengali font, PDF quality and default page layout.')}</p>
+            </div>
+            <div className="rounded-2xl border border-slate-800 bg-slate-900/60 p-5 space-y-4">
+              <div className="rounded-xl border border-emerald-500/20 bg-emerald-500/5 p-4">
+                <div className="text-sm font-semibold text-emerald-300">{tr('বাংলা ফন্ট', 'Bengali font')}</div>
+                <div className="mt-1 text-sm text-slate-200">Noto Sans Bengali · UTF-8 · HarfBuzz/Raqm shaping</div>
+                <div className="mt-1 text-xs text-slate-400">{tr('ফন্ট অ্যাপের সঙ্গে বান্ডেল করা; যুক্তাক্ষর ও কার-ফলা ঠিক রাখতে shaping অনুপস্থিত হলে PDF তৈরি বন্ধ হবে।', 'Bundled with the app; PDF generation fails explicitly if shaping is unavailable.')}</div>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <label className="text-xs text-slate-300 flex flex-col gap-2">{tr('PDF মান', 'PDF quality')}
+                  <select value={qualityDpi} onChange={e => setQualityDpi(Number(e.target.value))} className="rounded-xl bg-slate-950 border border-slate-800 px-3.5 py-2.5 text-sm">
+                    {[150, 200, 300].map(dpi => <option key={dpi} value={dpi}>{dpi} DPI</option>)}
+                  </select>
+                </label>
+                <label className="text-xs text-slate-300 flex flex-col gap-2">{tr('ডিফল্ট পৃষ্ঠা সাইজ', 'Default page size')}
+                  <select value={pageSize} onChange={e => setPageSize(e.target.value)} className="rounded-xl bg-slate-950 border border-slate-800 px-3.5 py-2.5 text-sm">
+                    <option value="A4">A4</option><option value="LEGAL">Legal</option><option value="LETTER">Letter</option>
+                  </select>
+                </label>
+                <label className="text-xs text-slate-300 flex flex-col gap-2">{tr('ডিফল্ট পৃষ্ঠা অভিমুখ', 'Default orientation')}
+                  <select value={orientation} onChange={e => setOrientation(e.target.value as 'auto' | 'portrait' | 'landscape')} className="rounded-xl bg-slate-950 border border-slate-800 px-3.5 py-2.5 text-sm">
+                    <option value="auto">{tr('স্বয়ংক্রিয়', 'Auto')}</option><option value="portrait">{tr('পোর্ট্রেট', 'Portrait')}</option><option value="landscape">{tr('ল্যান্ডস্কেপ', 'Landscape')}</option>
+                  </select>
+                </label>
+                <label className="text-xs text-slate-300 flex flex-col gap-2">{tr('প্রতি পৃষ্ঠায় ডিফল্ট স্লিপ', 'Default slips per page')}
+                  <select value={perPage} onChange={e => setPerPage(Number(e.target.value))} className="rounded-xl bg-slate-950 border border-slate-800 px-3.5 py-2.5 text-sm">
+                    {[1, 2, 4, 6, 8, 10].map(count => <option key={count} value={count}>{count}</option>)}
+                  </select>
+                </label>
+              </div>
+              <button onClick={handleSaveSettings} className="rounded-xl bg-emerald-700 hover:bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white">{tr('সেটিংস সংরক্ষণ', 'Save settings')}</button>
+            </div>
+            <div className="rounded-2xl border border-slate-800 bg-slate-900/60 p-5">
+              <div className="mb-2 text-sm font-semibold text-white">{tr('ডাটাবেস ব্যাকআপ ও Restore', 'Database backup & restore')}</div>
+              <p className="mb-4 text-xs text-slate-400">{tr('ব্যাকআপে ভোটার তালিকা, ক্রমিক, প্রার্থী ও সেটিংস থাকবে। মূল PDF ফাইলগুলো তাদের সংরক্ষণ ফোল্ডারে আলাদাভাবে ব্যাকআপ করুন।', 'The backup includes voter lists, serials, candidates and settings. Back up original PDFs in their storage folder separately.')}</p>
+              <div className="flex flex-wrap gap-3">
+                <button onClick={handleDatabaseBackup} className="rounded-xl border border-sky-500/30 bg-sky-500/10 px-4 py-2.5 text-sm text-sky-200 hover:bg-sky-500/20">{tr('ব্যাকআপ তৈরি করুন', 'Create backup')}</button>
+                <button onClick={handleDatabaseRestore} className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-2.5 text-sm text-amber-200 hover:bg-amber-500/20">{tr('ব্যাকআপ Restore করুন', 'Restore backup')}</button>
               </div>
             </div>
           </div>

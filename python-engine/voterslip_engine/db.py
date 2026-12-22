@@ -1,6 +1,7 @@
 import os
 import sqlite3
 import hashlib
+import tempfile
 
 APP_DIR = os.path.join(os.path.expanduser("~"), ".voterslip_pro")
 DB_PATH = os.path.join(APP_DIR, "voterslip.db")
@@ -120,3 +121,68 @@ def set_setting(key: str, value: str) -> None:
     with get_conn() as conn:
         conn.execute("INSERT INTO app_settings(key,value) VALUES(?,?) "
                      "ON CONFLICT(key) DO UPDATE SET value=excluded.value", (key, str(value)))
+
+
+def backup_database(output_path: str) -> dict:
+    destination = os.path.abspath(os.path.expanduser(output_path))
+    if os.path.realpath(destination) == os.path.realpath(DB_PATH):
+        raise ValueError("ব্যাকআপের গন্তব্য ডাটাবেস ফাইল হতে পারবে না")
+    os.makedirs(os.path.dirname(destination), exist_ok=True)
+    fd, staged_path = tempfile.mkstemp(prefix=".voterslip-backup-", suffix=".db",
+                                       dir=os.path.dirname(destination))
+    os.close(fd)
+    try:
+        source = sqlite3.connect(DB_PATH)
+        backup = sqlite3.connect(staged_path)
+        try:
+            source.backup(backup)
+        finally:
+            backup.close()
+            source.close()
+        os.replace(staged_path, destination)
+    finally:
+        if os.path.exists(staged_path):
+            os.remove(staged_path)
+    return {"output_path": destination}
+
+def restore_database(input_path: str) -> dict:
+    source_path = os.path.abspath(os.path.expanduser(input_path))
+    if not os.path.isfile(source_path) or os.path.realpath(source_path) == os.path.realpath(DB_PATH):
+        raise ValueError("সঠিক VoterSlip ডাটাবেস ব্যাকআপ নির্বাচন করুন")
+
+    required_tables = {"imports", "voter_crops", "candidates", "app_settings"}
+    os.makedirs(os.path.dirname(os.path.abspath(DB_PATH)), exist_ok=True)
+    source = sqlite3.connect(source_path)
+    try:
+        source.row_factory = sqlite3.Row
+        integrity = source.execute("PRAGMA integrity_check").fetchone()[0]
+        tables = {row[0] for row in source.execute(
+            "SELECT name FROM sqlite_master WHERE type='table'"
+        )}
+        if integrity != "ok" or not required_tables.issubset(tables):
+            raise ValueError("ব্যাকআপ ফাইলটি অখণ্ড বা সমর্থিত VoterSlip ডাটাবেস নয়")
+        fd, staged_path = tempfile.mkstemp(prefix=".voterslip-restore-", suffix=".db",
+                                           dir=os.path.dirname(os.path.abspath(DB_PATH)))
+        os.close(fd)
+        try:
+            staged = sqlite3.connect(staged_path)
+            try:
+                source.backup(staged)
+            finally:
+                staged.close()
+            current = sqlite3.connect(DB_PATH)
+            try:
+                current.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+            finally:
+                current.close()
+            os.replace(staged_path, DB_PATH)
+            for suffix in ("-wal", "-shm"):
+                sidecar = DB_PATH + suffix
+                if os.path.exists(sidecar):
+                    os.remove(sidecar)
+        finally:
+            if os.path.exists(staged_path):
+                os.remove(staged_path)
+    finally:
+        source.close()
+    return {"restored": True}

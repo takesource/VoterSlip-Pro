@@ -4,7 +4,10 @@ import json
 from pathlib import Path
 import fitz
 from PIL import Image
-from .db import init_db, get_conn, CROPS_DIR, get_setting, set_setting, APP_DIR
+from .db import (
+    init_db, get_conn, CROPS_DIR, get_setting, set_setting, APP_DIR,
+    backup_database, restore_database,
+)
 from .importer import import_voter_pdf, preview_voter_pdf, preview_crop_samples
 from .generate import generate_slips_pdf, generate_batch_pdfs
 
@@ -15,7 +18,48 @@ def handle_request(method: str, params: dict):
         return {"ok": True}
 
     if method == "get_settings":
-        return {"storage_root": get_setting("storage_root", os.path.join(APP_DIR, "data"))}
+        return {
+            "storage_root": get_setting("storage_root", os.path.join(APP_DIR, "data")),
+            "font_family": "Noto Sans Bengali",
+            "quality_dpi": int(get_setting("quality_dpi", "300")),
+            "default_page_size": get_setting("default_page_size", "A4"),
+            "default_orientation": get_setting("default_orientation", "auto"),
+            "default_per_page": int(get_setting("default_per_page", "4")),
+        }
+
+    if method == "save_pdf_settings":
+        quality_dpi = int(params.get("quality_dpi", 300))
+        page_size = str(params.get("default_page_size", "A4")).upper()
+        orientation = str(params.get("default_orientation", "auto")).lower()
+        per_page = int(params.get("default_per_page", 4))
+        if quality_dpi not in {150, 200, 300}:
+            raise ValueError("PDF মান 150, 200 অথবা 300 DPI হতে হবে")
+        if page_size not in {"A4", "LEGAL", "LETTER"}:
+            raise ValueError("অসমর্থিত পেজ সাইজ")
+        if orientation not in {"auto", "portrait", "landscape"}:
+            raise ValueError("অসমর্থিত পেজ অভিমুখ")
+        if per_page not in {1, 2, 4, 6, 8, 10}:
+            raise ValueError("প্রতি পৃষ্ঠায় স্লিপের সংখ্যা সঠিক নয়")
+        with get_conn() as conn:
+            conn.executemany(
+                "INSERT INTO app_settings(key,value) VALUES(?,?) "
+                "ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+                [
+                    ("quality_dpi", str(quality_dpi)),
+                    ("default_page_size", page_size),
+                    ("default_orientation", orientation),
+                    ("default_per_page", str(per_page)),
+                ],
+            )
+        return {"saved": True}
+
+    if method == "backup_database":
+        return backup_database(params["output_path"])
+
+    if method == "restore_database":
+        result = restore_database(params["input_path"])
+        init_db()
+        return result
 
     if method == "set_storage_root":
         root = str(params.get("storage_root", "")).strip()
@@ -37,7 +81,20 @@ def handle_request(method: str, params: dict):
 
     if method == "get_imports":
         with get_conn() as conn:
-            rows = conn.execute("SELECT * FROM imports ORDER BY union_name, ward, polling_center, gender, id DESC").fetchall()
+            rows = conn.execute("""
+                SELECT i.*,
+                    (SELECT COUNT(*) FROM voter_crops c
+                     WHERE c.import_id=i.id AND TRIM(COALESCE(c.original_serial, '')) <> '') AS serial_verified_count,
+                    (SELECT COUNT(*) FROM voter_crops c
+                     WHERE c.import_id=i.id AND TRIM(COALESCE(c.original_serial, '')) = '') AS serial_unverified_count,
+                    (SELECT COUNT(*) FROM (
+                        SELECT original_serial FROM voter_crops c
+                        WHERE c.import_id=i.id AND TRIM(COALESCE(c.original_serial, '')) <> ''
+                        GROUP BY original_serial HAVING COUNT(*) > 1
+                    )) AS duplicate_serial_count
+                FROM imports i
+                ORDER BY union_name, ward, polling_center, gender, id DESC
+            """).fetchall()
             return [dict(r) for r in rows]
 
     if method == "update_import_metadata":
@@ -123,7 +180,7 @@ def handle_request(method: str, params: dict):
         return preview_crop_samples(
             file_path=params["file_path"],
             skip_first_page=bool(params.get("skip_first_page", True)),
-            sample_count=int(params.get("sample_count", 3)),
+            sample_count=int(params.get("sample_count", 1)),
         )
 
     if method == "preview_voter_pdf":
@@ -189,6 +246,19 @@ def handle_request(method: str, params: dict):
                 params.get("template_path", ""), params.get("template_layout", "{}"),
                 params.get("election_date", "")
             )
+            if not str(values[0]).strip():
+                raise ValueError("প্রার্থীর নাম লিখুন")
+            candidate_key = tuple(str(value or "").strip().casefold()
+                                  for value in (values[0], values[1], values[2]))
+            for existing in conn.execute(
+                "SELECT id, name, position, symbol_name FROM candidates"
+            ).fetchall():
+                if params.get("id") and int(existing["id"]) == int(params["id"]):
+                    continue
+                existing_key = tuple(str(existing[field] or "").strip().casefold()
+                                     for field in ("name", "position", "symbol_name"))
+                if candidate_key == existing_key:
+                    raise ValueError("একই নাম, পদবী ও প্রতীকের প্রার্থী আগে থেকেই রয়েছে")
             if params.get("id"):
                 conn.execute("""UPDATE candidates SET name=?, position=?, symbol_name=?, slogan_top=?,
                     slogan_bottom=?, photo_path=?, symbol_path=?, template_path=?, template_layout=?,
@@ -218,7 +288,8 @@ def handle_request(method: str, params: dict):
             ward_override=params.get("ward"),
             margin_mm=float(params.get("margin_mm", 5.0)),
             gap_mm=float(params.get("gap_mm", 2.0)),
-            orientation=params.get("orientation", "auto")
+            orientation=params.get("orientation", "auto"),
+            quality_dpi=int(params.get("quality_dpi", get_setting("quality_dpi", "300")))
         )
 
     if method == "generate_batch_pdfs":
@@ -233,7 +304,8 @@ def handle_request(method: str, params: dict):
             ward_override=params.get("ward"),
             margin_mm=float(params.get("margin_mm", 5.0)),
             gap_mm=float(params.get("gap_mm", 2.0)),
-            orientation=params.get("orientation", "auto")
+            orientation=params.get("orientation", "auto"),
+            quality_dpi=int(params.get("quality_dpi", get_setting("quality_dpi", "300")))
         )
 
     raise ValueError(f"Unknown method: {method}")
