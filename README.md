@@ -189,3 +189,10 @@ These are measured container results, not a Windows-PC performance guarantee. Re
 - Import uses one sample preview and no longer exposes the four crop-margin sliders or automatic-trim option.
 - The voter-list table includes verified/unverified serial counts and duplicate-serial indicators; duplicate serials and duplicate candidate profiles are rejected.
 - Settings save PDF quality and default page layout. Database backup/restore covers the SQLite data; source PDFs in the configured storage folder must be backed up separately.
+
+## Dropdown metadata exactness
+
+- Polling centre, voter area and ward fields use saved dropdown values in Import and single-PDF generation.
+- PDF metadata is normalized as Unicode NFC and control-character trimmed before rendering.
+- Election dates entered from the candidate date control are displayed as Bengali DD-MM-YYYY values (for example `২২-১২-২০২৬`) instead of raw ISO text.
+- Template mode and the default slip layout both render the same centre, area, ward and election-date values.

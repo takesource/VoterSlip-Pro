@@ -35,6 +35,13 @@ const localFileUrl = (filePath: string) => {
   return `file://${encodeURI(absolutePath).replace(/#/g, '%23')}`;
 };
 
+const formatBengaliDate = (value: string) => {
+  const normalized = String(value || '').trim();
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(normalized);
+  const formatted = match ? `${match[3]}-${match[2]}-${match[1]}` : normalized;
+  return formatted.replace(/\d/g, digit => '০১২৩৪৫৬৭৮৯'[Number(digit)]);
+};
+
 export default function App() {
   const [tab, setTab] = useState<'import' | 'locations' | 'candidates' | 'generate' | 'settings'>('import');
   const [uiLang, setUiLang] = useState<'bn' | 'en'>('bn');
@@ -634,9 +641,18 @@ export default function App() {
               <label className="text-xs text-slate-300 flex flex-col gap-2">{tr("জেলা", "District")}<input list="district-options" value={district} onChange={e => setDistrict(e.target.value)} placeholder="জেলা" className="rounded-xl bg-slate-950 border border-slate-800 px-3.5 py-2.5 text-sm" /></label>
               <label className="text-xs text-slate-300 flex flex-col gap-2">{tr("উপজেলা", "Upazila")}<input list="upazila-options" value={upazila} onChange={e => setUpazila(e.target.value)} placeholder="উপজেলা" className="rounded-xl bg-slate-950 border border-slate-800 px-3.5 py-2.5 text-sm" /></label>
               <label className="text-xs text-slate-300 flex flex-col gap-2">{tr("ইউনিয়ন", "Union")}<input list="union-options" value={unionName} onChange={e => setUnionName(e.target.value)} placeholder="ইউনিয়ন" className="rounded-xl bg-slate-950 border border-slate-800 px-3.5 py-2.5 text-sm" /></label>
-              <label className="text-xs text-slate-300 flex flex-col gap-2">{tr("ওয়ার্ড নম্বর", "Ward No.")}<input list="ward-options" value={ward} onChange={e => setWard(e.target.value)} placeholder="ওয়ার্ড নং" className="rounded-xl bg-slate-950 border border-slate-800 px-3.5 py-2.5 text-sm" /></label>
-              <label className="text-xs text-slate-300 flex flex-col gap-2">{tr("ভোট কেন্দ্রের নাম", "Polling Centre")}<input list="center-options" value={pollingCenter} onChange={e => setPollingCenter(e.target.value)} placeholder="ভোট কেন্দ্রের নাম" className="rounded-xl bg-slate-950 border border-slate-800 px-3.5 py-2.5 text-sm" /></label>
-              <label className="text-xs text-slate-300 flex flex-col gap-2">{tr("ভোটার এলাকা", "Voter Area")}<input list="area-options" value={voterArea} onChange={e => setVoterArea(e.target.value)} placeholder="ভোটার এলাকা" className="rounded-xl bg-slate-950 border border-slate-800 px-3.5 py-2.5 text-sm" /></label>
+              <label className="text-xs text-slate-300 flex flex-col gap-2">{tr("ওয়ার্ড নম্বর", "Ward No.")}<select value={ward} onChange={e => setWard(e.target.value)} className="rounded-xl bg-slate-950 border border-slate-800 px-3.5 py-2.5 text-sm">
+                <option value="">{tr('ওয়ার্ড নির্বাচন করুন', 'Select ward')}</option>
+                {[...new Set([ward, ...geoOptions.ward].filter(Boolean))].map(value => <option key={value} value={value}>{value}</option>)}
+              </select></label>
+              <label className="text-xs text-slate-300 flex flex-col gap-2">{tr("ভোট কেন্দ্রের নাম", "Polling Centre")}<select value={pollingCenter} onChange={e => setPollingCenter(e.target.value)} className="rounded-xl bg-slate-950 border border-slate-800 px-3.5 py-2.5 text-sm">
+                <option value="">{tr('কেন্দ্র নির্বাচন করুন', 'Select polling centre')}</option>
+                {[...new Set([pollingCenter, ...geoOptions.center].filter(Boolean))].map(value => <option key={value} value={value}>{value}</option>)}
+              </select></label>
+              <label className="text-xs text-slate-300 flex flex-col gap-2">{tr("ভোটার এলাকা", "Voter Area")}<select value={voterArea} onChange={e => setVoterArea(e.target.value)} className="rounded-xl bg-slate-950 border border-slate-800 px-3.5 py-2.5 text-sm">
+                <option value="">{tr('এলাকা নির্বাচন করুন', 'Select voter area')}</option>
+                {[...new Set([voterArea, ...geoOptions.area].filter(Boolean))].map(value => <option key={value} value={value}>{value}</option>)}
+              </select></label>
               <label className="text-xs text-slate-300 flex flex-col gap-2">{tr('লিঙ্গ নির্বাচন', 'Gender')}<select value={gender} onChange={e => setGender(e.target.value as any)} className="rounded-xl bg-slate-950 border border-slate-800 px-3.5 py-2.5 text-sm">
                 <option value="male">{tr('পুরুষ ভোটার', 'Male voters')}</option>
                 <option value="female">{tr('মহিলা ভোটার', 'Female voters')}</option>
@@ -978,9 +994,18 @@ export default function App() {
                 </select></label>
                 <label className="text-xs text-slate-300 flex flex-col gap-2">{tr('পৃষ্ঠার মার্জিন (mm)', 'Page margin (mm)')}<input type="number" min={0} max={25} step={0.5} value={marginMm} onChange={e=>setMarginMm(Math.max(0,Math.min(25,Number(e.target.value))))} className="rounded-xl bg-slate-950 border border-slate-800 px-3.5 py-2.5 text-sm" /></label>
                 <label className="text-xs text-slate-300 flex flex-col gap-2">{tr('স্লিপের মধ্যবর্তী ফাঁকা (mm)', 'Gap between slips (mm)')}<input type="number" min={0} max={15} step={0.5} value={gapMm} onChange={e=>setGapMm(Math.max(0,Math.min(15,Number(e.target.value))))} className="rounded-xl bg-slate-950 border border-slate-800 px-3.5 py-2.5 text-sm" /></label>
-                <label className="text-xs text-slate-300 flex flex-col gap-2">{tr('ভোট কেন্দ্র (সিঙ্গেল PDF)', 'Polling centre (single PDF)')}<input list="center-options" value={centerOverride} onChange={e => setCenterOverride(e.target.value)} className="rounded-xl bg-slate-950 border border-slate-800 px-3.5 py-2.5 text-sm" /></label>
-                <label className="text-xs text-slate-300 flex flex-col gap-2">{tr('ভোটার এলাকা (সিঙ্গেল PDF)', 'Voter area (single PDF)')}<input list="area-options" value={areaOverride} onChange={e => setAreaOverride(e.target.value)} className="rounded-xl bg-slate-950 border border-slate-800 px-3.5 py-2.5 text-sm" /></label>
-                <label className="text-xs text-slate-300 flex flex-col gap-2">{tr('ওয়ার্ড নং (সিঙ্গেল PDF)', 'Ward no (single PDF)')}<input list="ward-options" value={wardOverride} onChange={e => setWardOverride(e.target.value)} className="rounded-xl bg-slate-950 border border-slate-800 px-3.5 py-2.5 text-sm" /></label>
+                <label className="text-xs text-slate-300 flex flex-col gap-2">{tr('ভোট কেন্দ্র (সিঙ্গেল PDF)', 'Polling centre (single PDF)')}<select value={centerOverride} onChange={e => setCenterOverride(e.target.value)} className="rounded-xl bg-slate-950 border border-slate-800 px-3.5 py-2.5 text-sm">
+                  <option value="">{tr('কেন্দ্র নির্বাচন করুন', 'Select polling centre')}</option>
+                  {[...new Set([centerOverride, ...geoOptions.center].filter(Boolean))].map(value => <option key={value} value={value}>{value}</option>)}
+                </select></label>
+                <label className="text-xs text-slate-300 flex flex-col gap-2">{tr('ভোটার এলাকা (সিঙ্গেল PDF)', 'Voter area (single PDF)')}<select value={areaOverride} onChange={e => setAreaOverride(e.target.value)} className="rounded-xl bg-slate-950 border border-slate-800 px-3.5 py-2.5 text-sm">
+                  <option value="">{tr('এলাকা নির্বাচন করুন', 'Select voter area')}</option>
+                  {[...new Set([areaOverride, ...geoOptions.area].filter(Boolean))].map(value => <option key={value} value={value}>{value}</option>)}
+                </select></label>
+                <label className="text-xs text-slate-300 flex flex-col gap-2">{tr('ওয়ার্ড নং (সিঙ্গেল PDF)', 'Ward no (single PDF)')}<select value={wardOverride} onChange={e => setWardOverride(e.target.value)} className="rounded-xl bg-slate-950 border border-slate-800 px-3.5 py-2.5 text-sm">
+                  <option value="">{tr('ওয়ার্ড নির্বাচন করুন', 'Select ward')}</option>
+                  {[...new Set([wardOverride, ...geoOptions.ward].filter(Boolean))].map(value => <option key={value} value={value}>{value}</option>)}
+                </select></label>
                 <div className="md:col-span-2 rounded-xl border border-emerald-500/20 bg-emerald-500/5 px-3.5 py-3 text-xs text-emerald-200">
                   সিঙ্গেল PDF-তে কেন্দ্র, ভোটার এলাকা ও ওয়ার্ড সম্পাদনা করা যাবে। ব্যাচ PDF-তে প্রতিটি তালিকার নিজস্ব সংরক্ষিত তথ্য ব্যবহার হবে।
                 </div>
@@ -1024,7 +1049,8 @@ export default function App() {
                         ['voter', '০০০১  নাম: ভোটারের নাম\nপিতা: ...'],
                         ['center', `ভোট কেন্দ্র: ${centerOverride || '—'}`],
                         ['area', `ভোটার এলাকা: ${areaOverride || '—'}`],
-                        ['ward', `ওয়ার্ড নং: ${wardOverride || '—'}`]
+                        ['ward', `ওয়ার্ড নং: ${wardOverride || '—'}`],
+                        ['date', `ভোট গ্রহণের তারিখ: ${formatBengaliDate(selectedCandObj?.election_date || '') || '—'}`]
                       ] as [TemplateLayer, string][]).map(([layer, text]) => {
                         const box = selectedTemplateLayout[layer];
                         return (
@@ -1041,6 +1067,7 @@ export default function App() {
                       <div className="text-[10px]">{selectedCandObj?.position || 'পদবী'} · {selectedCandObj?.symbol_name || 'নির্বাচনী প্রতীক'}</div>
                       <div className="border-t border-slate-200 mt-2 pt-1 text-[9px]">{selectedImpObj ? `${selectedImpObj.district} / ${selectedImpObj.upazila} / ${selectedImpObj.union_name} · ওয়ার্ড ${selectedImpObj.ward}` : 'জেলা / উপজেলা / ইউনিয়ন / ওয়ার্ড'}</div>
                       <div className="text-[9px]">{centerOverride || 'ভোট কেন্দ্র'} · {areaOverride || 'ভোটার এলাকা'}</div>
+                      <div className="text-[9px]">{wardOverride ? `ওয়ার্ড নং: ${wardOverride}` : 'ওয়ার্ড নং'} · {selectedCandObj?.election_date ? `ভোট গ্রহণের তারিখ: ${formatBengaliDate(selectedCandObj.election_date)}` : 'ভোট গ্রহণের তারিখ'}</div>
                       <div className="mt-2 border border-dashed border-slate-400 p-2 text-[9px]">মূল ভোটার তথ্যের ক্রপ এই অংশে থাকবে</div>
                     </div>
                   )}

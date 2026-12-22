@@ -12,6 +12,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "python-engine"))
 from voterslip_engine.generate import (
     _page_render_matrix,
     _bengali_image_reader,
+    _format_bangla_date,
+    _normalize_pdf_text,
     _load_bangla_font_path,
     _normalize_template_layout,
     _safe_filename,
@@ -23,6 +25,14 @@ from voterslip_engine import db
 import tempfile
 
 class EngineValidationTests(unittest.TestCase):
+    def test_dropdown_metadata_is_normalized_and_date_is_bengali(self):
+        self.assertEqual(
+            _normalize_pdf_text("  চর বগা সরকারি প্রাথমিক বিদ্যালয়\t"),
+            "চর বগা সরকারি প্রাথমিক বিদ্যালয়",
+        )
+        self.assertEqual(_normalize_pdf_text("ওয়ার্ড-৭"), "ওয়ার্ড-৭")
+        self.assertEqual(_format_bangla_date("2026-12-22"), "২২-১২-২০২৬")
+
     def test_safe_filename_removes_windows_reserved_characters(self):
         self.assertEqual(_safe_filename('A/B:C*D?'), 'A_B_C_D_')
 
@@ -236,18 +246,19 @@ class EngineValidationTests(unittest.TestCase):
                 CREATE TABLE imports (id INTEGER, ward TEXT, voter_area TEXT, polling_center TEXT);
                 CREATE TABLE candidates (
                     id INTEGER, name TEXT, photo_path TEXT, symbol_path TEXT, slogan_top TEXT,
-                    position TEXT, symbol_name TEXT, template_path TEXT, template_layout TEXT
+                    position TEXT, symbol_name TEXT, template_path TEXT, template_layout TEXT,
+                    election_date TEXT
                 );
                 CREATE TABLE voter_crops (import_id INTEGER, slot_index INTEGER, image_path TEXT);
             """)
             conn.execute("INSERT INTO imports VALUES (1, '২', 'চর বগা', 'উত্তর কেন্দ্র')")
             conn.execute(
-                "INSERT INTO candidates VALUES (1, 'প্রার্থী', '', '', '', '', '', ?, '{}')",
+                "INSERT INTO candidates VALUES (1, 'প্রার্থী', '', '', '', '', '', ?, '{}', '2026-12-22')",
                 (template_path,)
             )
             conn.execute("INSERT INTO voter_crops VALUES (1, 1, ?)", (crop_path,))
             conn.execute(
-                "INSERT INTO candidates VALUES (2, 'দ্বিতীয় প্রার্থী', '', '', '', '', '', ?, '{}')",
+                "INSERT INTO candidates VALUES (2, 'দ্বিতীয় প্রার্থী', '', '', '', '', '', ?, '{}', '2026-12-22')",
                 (template_path,)
             )
             with patch("voterslip_engine.generate.get_conn", return_value=conn):
@@ -264,7 +275,11 @@ class EngineValidationTests(unittest.TestCase):
                 self.assertGreaterEqual(len(document[0].get_images()), 2)
                 self.assertTrue(any("NotoSansBengali" in font[3]
                                     for font in document[0].get_fonts(full=True)))
-                self.assertIn("ভোট কেন্দ্র:", document[0].get_text())
+                extracted = document[0].get_text()
+                self.assertIn("ভোট কেন্দ্র: উত্তর কেন্দ্র", extracted)
+                self.assertIn("ভোটার এলাকা: চর বগা", extracted)
+                self.assertIn("ওয়ার্ড নং: ২", extracted)
+                self.assertIn("ভোট গ্রহণের তারিখ: ২২-১২-২০২৬", extracted)
             with fitz.open(portrait_path) as document:
                 self.assertLess(document[0].rect.width, document[0].rect.height)
 

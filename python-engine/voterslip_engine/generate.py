@@ -3,6 +3,7 @@ import re
 import json
 import time
 import tempfile
+import unicodedata
 from functools import lru_cache
 from PIL import Image
 import fitz
@@ -23,6 +24,23 @@ DEFAULT_TEMPLATE_LAYOUT = {
     "ward": {"x": 43, "y": 57, "w": 24, "h": 6},
     "date": {"x": 1, "y": 43, "w": 66, "h": 5},
 }
+
+
+def _normalize_pdf_text(value):
+    """Normalize UTF-8 text and remove accidental surrounding/control characters."""
+    text = unicodedata.normalize("NFC", str(value or "").strip())
+    return "".join(ch for ch in text if ch not in "\r\n\t")
+
+
+def _format_bangla_date(value):
+    raw = _normalize_pdf_text(value)
+    if not raw:
+        return ""
+    match = re.fullmatch(r"(\d{4})-(\d{2})-(\d{2})", raw)
+    if match:
+        year, month, day = match.groups()
+        raw = f"{day}-{month}-{year}"
+    return raw.translate(str.maketrans("0123456789", "০১২৩৪৫৬৭৮৯"))
 
 
 def _normalize_template_layout(value):
@@ -144,7 +162,7 @@ def _draw_text(c, x: float, y: float, text: str):
 
 def _draw_hidden_unicode_text(c, x: float, y: float, font_name: str, values):
     """Keep actual Unicode text searchable while the shaped raster remains visible."""
-    lines = [str(value or "").strip() for value in values if str(value or "").strip()]
+    lines = [_normalize_pdf_text(value) for value in values if _normalize_pdf_text(value)]
     if not lines:
         return
     text = c.beginText(x, y)
@@ -260,9 +278,12 @@ def generate_slips_pdf(
     
             # None means use the saved list value; an explicit string (including
             # an empty string) is the current UI override and must win.
-            ward_text = str(imp["ward"] if ward_override is None else ward_override)
-            area_text = str(imp["voter_area"] if voter_area_override is None else voter_area_override)
-            center_text = str((imp["polling_center"] or "") if polling_center is None else polling_center)
+            ward_text = _normalize_pdf_text(imp["ward"] if ward_override is None else ward_override)
+            area_text = _normalize_pdf_text(imp["voter_area"] if voter_area_override is None else voter_area_override)
+            center_text = _normalize_pdf_text((imp["polling_center"] or "") if polling_center is None else polling_center)
+            election_date_text = _format_bangla_date(
+                cand["election_date"] if "election_date" in cand.keys() else ""
+            )
             quality_dpi = max(150, min(300, int(quality_dpi)))
             cached_page_no = None
             cached_page_image = None
@@ -330,7 +351,7 @@ def generate_slips_pdf(
                         ("center", "ভোট কেন্দ্র:", center_text),
                         ("area", "ভোটার এলাকা:", area_text),
                         ("ward", "ওয়ার্ড নং:", ward_text),
-                        ("date", "ভোট গ্রহণের তারিখ:", str(cand["election_date"] or "") if "election_date" in cand.keys() else ""),
+                        ("date", "ভোট গ্রহণের তারিখ:", election_date_text),
                     ):
                         text_x, text_y, text_w, text_h = boxes[key]
                         combined = f"{label} {str(value or '')[:72]}".strip()
@@ -343,7 +364,7 @@ def generate_slips_pdf(
                         f"ভোট কেন্দ্র: {center_text}",
                         f"ভোটার এলাকা: {area_text}",
                         f"ওয়ার্ড নং: {ward_text}",
-                        f"ভোট গ্রহণের তারিখ: {cand['election_date'] or ''}" if "election_date" in cand.keys() else "",
+                        f"ভোট গ্রহণের তারিখ: {election_date_text}" if election_date_text else "",
                     ))
                     continue
 
@@ -386,6 +407,9 @@ def generate_slips_pdf(
                 c.setFont(font_name, max(5.5, min(9.5, h * 0.048)))
                 _draw_text(c, x + left_col_w + 4, strip_y + strip_h * 0.56, f"ভোট কেন্দ্র: {center_text}"[:46])
                 _draw_text(c, x + left_col_w + 4, strip_y + strip_h * 0.16, f"ভোটার এলাকা: {area_text}   |   ওয়ার্ড নং: {ward_text}"[:52])
+                date_y = y + h * 0.02
+                if election_date_text:
+                    _draw_text(c, x + left_col_w + 4, date_y, f"ভোট গ্রহণের তারিখ: {election_date_text}"[:44])
     
                 crop_x = x + left_col_w + 3
                 crop_y = y + 4
@@ -400,6 +424,7 @@ def generate_slips_pdf(
                     f"ভোট কেন্দ্র: {center_text}",
                     f"ভোটার এলাকা: {area_text}",
                     f"ওয়ার্ড নং: {ward_text}",
+                    f"ভোট গ্রহণের তারিখ: {election_date_text}" if election_date_text else "",
                 ))
     
             c.save()
