@@ -1,0 +1,27 @@
+## 5.2.0 — Precision Borderless Crop Update
+
+- Render voter crops at 300 DPI for clearer text; save text-layer crops as lossless PNG.
+- Use serial-anchored complete voter text blocks when available, with a small safety pad and border-rule suppression.
+- Apply restrained contrast/autocontrast and unsharp masking without altering the source PDF.
+- Show up to three high-resolution sample crops during import instead of rendering every voter preview.
+- Add a configurable storage root; new imports are organized by district, upazila, union, ward, polling centre, gender, and unique PDF hash.
+- Preserve SHA-256 duplicate detection and the existing shared voter-data/multiple-candidate workflow.
+- Add regression coverage for crop previews and storage-root settings.
+
+
+## v5.1.0 — Premium workflow improvements
+- Candidate profiles can now be edited and saved without creating duplicates.
+- Added explicit labels to import, candidate and PDF layout controls.
+- Added live slip sample preview alongside the live page grid.
+- Added customizable page margins and inter-slip spacing for single and batch PDF output.
+- Embedded Noto Sans Bengali regular/bold fonts in the UI to prevent broken Bengali glyph rendering on Windows systems without a suitable system font.
+- Added content-bound trimming to remove excess white cell margins from voter crops while retaining a small safety inset from table rules.
+- Windows builds explicitly use `--publish never`; the CI workflow uploads the installer as an artifact and does not require `GH_TOKEN`.
+
+## v5.2.1 — Serial-ordered crop reliability
+
+- Text-layer voter records are now indexed by the printed Bengali/ASCII serial number, so candidate slip exports use numeric serial order rather than page visual position.
+- Duplicate serials inside one imported PDF stop the import with a clear validation error instead of silently overwriting or mixing voter crops.
+- Exact text-layer crops use serial-based filenames (`voter_<serial>.png`) and retain lossless PNG output at 300 DPI.
+- Import results report how many crops have serial-verified ordering and how many came from a grid fallback and need review.
+- Added regression tests for Bengali serial normalization, out-of-visual-order serial imports, and reusing one import for multiple candidates.

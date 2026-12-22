@@ -1,0 +1,27 @@
+appId: com.voterslip.pro
+productName: VoterSlip Pro
+directories:
+  output: dist-installer
+files:
+  - dist/**/*
+  - dist-electron/**/*
+  - build/icon.png
+  - build/icon.ico
+  - package.json
+extraResources:
+  - from: build/icon.ico
+    to: build/icon.ico
+  - from: resources/engine
+    to: engine
+    filter:
+      - "**/*"
+win:
+  target:
+    - nsis
+  icon: build/icon.ico
+nsis:
+  oneClick: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: VoterSlip Pro
