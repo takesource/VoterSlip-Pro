@@ -1092,8 +1092,8 @@ export default function App() {
             <div className="rounded-2xl border border-slate-800 bg-slate-900/60 p-5 space-y-4">
               <div className="rounded-xl border border-emerald-500/20 bg-emerald-500/5 p-4">
                 <div className="text-sm font-semibold text-emerald-300">{tr('বাংলা ফন্ট', 'Bengali font')}</div>
-                <div className="mt-1 text-sm text-slate-200">Noto Sans Bengali · UTF-8 · HarfBuzz/Raqm shaping</div>
-                <div className="mt-1 text-xs text-slate-400">{tr('ফন্ট অ্যাপের সঙ্গে বান্ডেল করা; যুক্তাক্ষর ও কার-ফলা ঠিক রাখতে shaping অনুপস্থিত হলে PDF তৈরি বন্ধ হবে।', 'Bundled with the app; PDF generation fails explicitly if shaping is unavailable.')}</div>
+                <div className="mt-1 text-sm text-slate-200">Noto Sans Bengali · UTF-8 · MuPDF/HarfBuzz shaping</div>
+                <div className="mt-1 text-xs text-slate-400">{tr('ফন্ট ও shaping engine অ্যাপের সঙ্গে বান্ডেল করা; Windows ও Linux উভয় পরিবেশে একই বাংলা আউটপুট তৈরি হবে।', 'Bundled font and shaping engine provide the same Bengali output on Windows and Linux.')}</div>
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <label className="text-xs text-slate-300 flex flex-col gap-2">{tr('PDF মান', 'PDF quality')}

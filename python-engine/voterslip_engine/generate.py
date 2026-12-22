@@ -4,9 +4,8 @@ import json
 import time
 import tempfile
 from functools import lru_cache
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image
 import fitz
-import PIL.features as pil_features
 from reportlab.pdfgen import canvas
 from reportlab.lib.pagesizes import A4, legal, letter
 from reportlab.lib.utils import ImageReader
@@ -77,78 +76,49 @@ def _page_render_matrix(page_rect, quality_dpi: int = 300):
 @lru_cache(maxsize=64)
 def _bengali_image_reader(text: str, font_size: float, px_width: int,
                          px_height: int, align: str, wrap: bool):
-    """Cache repeated Bengali label/candidate artwork across every slip."""
+    """Shape Bengali with MuPDF/HarfBuzz and cache the transparent artwork."""
     text = str(text or "")
     if not text:
         return None
     font_path = _load_bangla_font_path()
     scale = 4
-    font = ImageFont.truetype(font_path, max(8, int(font_size * scale)))
-    if not pil_features.check("raqm"):
-        raise RuntimeError("বাংলা PDF তৈরির জন্য HarfBuzz/Raqm সমর্থিত Pillow প্রয়োজন।")
+    point_width = max(1.0, px_width / scale)
+    point_height = max(1.0, px_height / scale)
+    start_size = max(3.0, min(float(font_size), point_height * 0.68))
+    text_align = fitz.TEXT_ALIGN_LEFT if align == "left" else fitz.TEXT_ALIGN_CENTER
 
-    def shaped_bbox(candidate_font, value):
-        return candidate_font.getbbox(value, language="bn")
+    for candidate_size in [start_size - (step * 0.5) for step in range(0, 40)]:
+        if candidate_size < 3.0:
+            candidate_size = 3.0
+        mu_document = fitz.open()
+        mu_page = mu_document.new_page(width=point_width, height=point_height)
+        mu_page.insert_font(fontname="BanglaMuPDF", fontfile=font_path)
+        remaining = mu_page.insert_textbox(
+            fitz.Rect(0, 0, point_width, point_height),
+            text,
+            fontsize=candidate_size,
+            fontname="BanglaMuPDF",
+            align=text_align,
+            color=(0, 0, 0),
+        )
+        if remaining >= 0:
+            pix = mu_page.get_pixmap(
+                matrix=fitz.Matrix(scale, scale),
+                alpha=True,
+                annots=False,
+            )
+            image = Image.frombytes("RGBA", (pix.width, pix.height), pix.samples)
+            mu_document.close()
+            return ImageReader(image)
+        mu_document.close()
 
-    def shaped_draw(draw_object, position, value, candidate_font):
-        draw_object.text(position, value, font=candidate_font,
-                         fill=(0, 0, 0, 255), language="bn", stroke_width=0)
-
-    def lines_for_font(candidate_font):
-        if not wrap:
-            return [text]
-        words = re.split(r"\s+", text.strip())
-        lines, current = [], ""
-        for word in words:
-            trial = f"{current} {word}".strip()
-            if shaped_bbox(candidate_font, trial)[2] <= px_width:
-                current = trial
-            else:
-                if current:
-                    lines.append(current)
-                if shaped_bbox(candidate_font, word)[2] <= px_width:
-                    current = word
-                else:
-                    piece = ""
-                    for char in word:
-                        trial_piece = piece + char
-                        if shaped_bbox(candidate_font, trial_piece)[2] <= px_width:
-                            piece = trial_piece
-                        else:
-                            if piece:
-                                lines.append(piece)
-                            piece = char
-                    current = piece
-        if current:
-            lines.append(current)
-        return lines or [""]
-
-    lines = lines_for_font(font)
-    line_height = int(font_size * scale * 1.28)
-    required_height = line_height * len(lines)
-    while required_height > px_height and font.size > 8:
-        font = ImageFont.truetype(font_path, max(8, font.size - scale))
-        lines = lines_for_font(font)
-        line_height = int((font.size / scale) * scale * 1.28)
-        required_height = line_height * len(lines)
-    if required_height > px_height:
-        raise ValueError("টেমপ্লেটের Text Box-এ সম্পূর্ণ বাংলা লেখা ধরানো যাচ্ছে না")
-
-    image = Image.new("RGBA", (px_width, px_height), (255, 255, 255, 0))
-    draw = ImageDraw.Draw(image)
-    top = max(0, (px_height - line_height * len(lines)) // 2)
-    for index, line in enumerate(lines):
-        bbox = draw.textbbox((0, 0), line, font=font, language="bn")
-        text_width = bbox[2] - bbox[0]
-        tx = 0 if align == "left" else max(0, (px_width - text_width) // 2)
-        shaped_draw(draw, (tx, top + index * line_height), line, font)
-    return ImageReader(image)
+    raise ValueError("টেমপ্লেটের Text Box-এ সম্পূর্ণ বাংলা লেখা ধরানো যাচ্ছে না")
 
 
 def _draw_bengali_image(c, x: float, y: float, width: float, height: float,
                         text: str, font_size: float, align: str = "left",
                         wrap: bool = False):
-    """Draw cached HarfBuzz/Raqm-shaped Bengali text in a PDF box."""
+    """Draw cached MuPDF/HarfBuzz-shaped Bengali text in a PDF box."""
     if not text or width <= 0 or height <= 0:
         return
     scale = 4

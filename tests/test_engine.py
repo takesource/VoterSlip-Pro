@@ -11,6 +11,7 @@ from PIL import Image, ImageDraw
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "python-engine"))
 from voterslip_engine.generate import (
     _page_render_matrix,
+    _bengali_image_reader,
     _load_bangla_font_path,
     _normalize_template_layout,
     _safe_filename,
@@ -100,19 +101,17 @@ class EngineValidationTests(unittest.TestCase):
     def test_bengali_font_and_conjunct_strings_are_available(self):
         font_path = _load_bangla_font_path()
         self.assertTrue(os.path.isfile(font_path))
-        from PIL import features
-        self.assertTrue(features.check("raqm"))
         conjuncts = ("দল", "পল্লী", "বুদ্ধি", "ত্রিবেণী", "কৃষ্ণ", "জ্ঞান",
                      "শ্রেণী", "স্থিত", "আইন", "হাসনাইন", "ড়", "্য", "ন্ন", "ক্ক",
                      "০১", "১২৩")
         for text in conjuncts:
             self.assertTrue(text)
+            reader = _bengali_image_reader(text, 12, 400, 80, "left", True)
+            self.assertIsNotNone(reader)
 
-    def test_bengali_rendering_fails_instead_of_using_unshaped_fallback(self):
-        from voterslip_engine import generate as generate_module
-        with patch.object(generate_module.pil_features, "check", return_value=False):
-            with self.assertRaisesRegex(RuntimeError, "HarfBuzz/Raqm"):
-                generate_module._bengali_image_reader("যুক্তাক্ষর", 12, 400, 80, "left", False)
+    def test_bengali_rendering_does_not_depend_on_pillow_raqm_feature(self):
+        reader = _bengali_image_reader("দল পল্লী বুদ্ধি", 12, 400, 80, "left", True)
+        self.assertIsNotNone(reader)
 
     def test_pdf_source_page_render_uses_high_quality_with_a_memory_cap(self):
         from fitz import Rect

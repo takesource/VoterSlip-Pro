@@ -90,7 +90,7 @@ Single PDF generation uses the latest explicitly entered centre, voter-area and 
 - Import-form geographic fields suggest values already present in imported records while still accepting new locations.
 - Existing candidate databases are migrated automatically to store template paths and layout data.
 - PDF output supports 1, 4, 6, 8 and 10 slips per page, plus legacy 2-up layouts.
-- Bengali candidate and template text is rendered with the bundled Noto Sans Bengali font through HarfBuzz/Raqm-compatible Pillow shaping.
+- Bengali candidate and template text is rendered with the bundled Noto Sans Bengali font through MuPDF/HarfBuzz shaping.
 
 ## Windows build
 
@@ -139,7 +139,7 @@ The serial-anchored crop path requires an extractable PDF text layer (as present
 - Import archives the original PDF once and stores only voter page/rectangle/serial metadata in SQLite. It no longer writes one image file per voter.
 - Slip generation renders each voter rectangle directly from the archived source PDF as the output is built. This keeps disk usage and import work lower while retaining the original list as the single source of truth.
 - SHA-256 uniqueness remains enforced by SQLite. Identical source files are detected as duplicates and are not imported a second time.
-- Python source files and database text values are UTF-8; Bengali output uses the bundled Noto Sans Bengali font and Pillow RAQM shaping.
+- Python source files and database text values are UTF-8; Bengali output uses the bundled Noto Sans Bengali font and MuPDF/HarfBuzz shaping.
 - Import uses low-resolution blank-cell probes; high-resolution voter image rendering is deferred until slip generation.
 
 Existing databases containing saved crop images remain supported by the generator. New imports use the metadata-only workflow. Keep the archived original PDF in the configured data folder; slip generation depends on it.
@@ -183,7 +183,7 @@ These are measured container results, not a Windows-PC performance guarantee. Re
 
 ## Bengali PDF quality and settings update
 
-- Bengali PDF rendering now requires Pillow's HarfBuzz/Raqm shaping path; it fails clearly instead of producing incorrectly shaped text when shaping support is unavailable.
+- Bengali PDF rendering uses PyMuPDF/MuPDF HarfBuzz shaping, so Windows and Linux no longer depend on Pillow's optional Raqm build feature.
 - Noto Sans Bengali is bundled and embedded in generated PDFs; shaped visible text and an invisible Unicode text layer preserve correct appearance and searchable Bengali text.
 - Voter source pages render at the selected 150/200/300 DPI quality, capped at 16 megapixels per page to keep memory bounded. Each page render is shared across its voter crops.
 - Import uses one sample preview and no longer exposes the four crop-margin sliders or automatic-trim option.
