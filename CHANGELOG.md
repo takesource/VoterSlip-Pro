@@ -25,3 +25,9 @@
 - Exact text-layer crops use serial-based filenames (`voter_<serial>.png`) and retain lossless PNG output at 300 DPI.
 - Import results report how many crops have serial-verified ordering and how many came from a grid fallback and need review.
 - Added regression tests for Bengali serial normalization, out-of-visual-order serial imports, and reusing one import for multiple candidates.
+
+## v5.3.1 — No per-voter crop files
+- Manual crop edits now persist crop geometry only; they no longer write voter image files.
+- Kept one-time source-PDF archival with SHA-256 duplicate detection.
+- Retained up to three temporary crop previews and on-demand crop rendering for slip generation.
+- Documented the end-to-end Bengali UTF-8 pipeline and metadata overlays.

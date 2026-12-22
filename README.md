@@ -1,4 +1,4 @@
-# VoterSlip Pro 4.0 — Ultra Fast Edition
+# VoterSlip Pro 5.3 — Source-PDF Edition
 
 Desktop application for importing voter-list PDFs, storing the import geography and gender metadata, maintaining reusable candidate profiles, and generating printable voter-slip PDFs.
 
@@ -135,3 +135,22 @@ Run the Python regression suite with `npm run test:python`. A Windows installer 
 ### Precision-crop compatibility note
 
 The serial-anchored crop path requires an extractable PDF text layer (as present in the supplied Election Commission PDF). Image-only/scanned PDFs use the existing geometric grid fallback; they do not yet receive OCR-based serial recognition. Always inspect the small sample preview before importing a new PDF layout. No image-processing method can promise zero errors for every differently generated PDF without validation against that file's layout.
+
+## V5.3 — Source-PDF workflow (metadata-only voter records)
+
+- Import archives the original PDF once and stores only voter page/rectangle/serial metadata in SQLite. It no longer writes one image file per voter.
+- Slip generation renders each voter rectangle directly from the archived source PDF as the output is built. This keeps disk usage and import work lower while retaining the original list as the single source of truth.
+- SHA-256 uniqueness remains enforced by SQLite. Identical source files are detected as duplicates and are not imported a second time.
+- Python source files and database text values are UTF-8; Bengali output uses the bundled Noto Sans Bengali font and Pillow RAQM shaping.
+- Import uses low-resolution blank-cell probes; high-resolution voter image rendering is deferred until slip generation.
+
+Existing databases containing saved crop images remain supported by the generator. New imports use the metadata-only workflow. Keep the archived original PDF in the configured data folder; slip generation depends on it.
+
+## Crop storage and Bengali UTF-8 policy
+
+- The original voter-list PDF is archived once per unique file (SHA-256 deduplication).
+- Voter entries store only page number, serial/order, and normalized crop geometry in SQLite. Individual voter crop images are **not** written to disk during import or manual crop adjustment.
+- The import screen renders a small set of temporary high-resolution crop previews (up to three) directly from the original PDF. Temporary preview bytes are discarded after the response.
+- Candidate-slip generation renders voter images on demand from the saved original PDF and stored crop geometry.
+- Polling centre, voter area, ward number, and election date are editable software fields and are overlaid on the slip template. Election date is stored with the candidate profile.
+- Python standard input/output uses UTF-8, JSON responses use `ensure_ascii=False`, SQLite text is stored as Unicode, and bundled Noto Sans Bengali fonts are used for PDF output. Do not encode Bengali text through a legacy ANSI/code-page conversion.

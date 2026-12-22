@@ -4,7 +4,6 @@ import json
 from pathlib import Path
 import fitz
 from PIL import Image
-from .importer import _save_borderless_voter_crop
 from .db import init_db, get_conn, CROPS_DIR, get_setting, set_setting, APP_DIR
 from .importer import import_voter_pdf, preview_voter_pdf, preview_crop_samples
 from .generate import generate_slips_pdf, generate_batch_pdfs
@@ -53,6 +52,7 @@ def handle_request(method: str, params: dict):
         return [dict(row) for row in rows]
 
     if method == "update_crop_geometry":
+        """Persist crop coordinates only; never create per-voter image files."""
         crop_id = int(params["crop_id"])
         geometry = params.get("geometry")
         if not isinstance(geometry, dict):
@@ -65,50 +65,19 @@ def handle_request(method: str, params: dict):
             raise ValueError("ক্রপের সীমা PDF পৃষ্ঠার বাইরে")
         with get_conn() as conn:
             row = conn.execute(
-                "SELECT c.image_path, c.page_num, i.source_path "
-                "FROM voter_crops c JOIN imports i ON i.id=c.import_id "
-                "WHERE c.id=?",
-                (crop_id,)
+                "SELECT c.id, i.source_path FROM voter_crops c "
+                "JOIN imports i ON i.id=c.import_id WHERE c.id=?", (crop_id,)
             ).fetchone()
-        if not row:
-            raise ValueError("ভোটার ক্রপ পাওয়া যায়নি")
-        source_path = str(row["source_path"] or "")
-        if not source_path or not os.path.isfile(source_path):
-            raise FileNotFoundError("মূল PDF পাওয়া যায়নি; Manual Crop প্রয়োগ করা যাচ্ছে না")
-        doc = fitz.open(source_path)
-        try:
-            page_no = int(row["page_num"]) - 1
-            if page_no < 0 or page_no >= len(doc):
-                raise ValueError("ক্রপের PDF পৃষ্ঠা পাওয়া যায়নি")
-            page = doc[page_no]
-            rect = page.rect
-            clip = fitz.Rect(
-                rect.width * x,
-                rect.height * y,
-                rect.width * (x + w),
-                rect.height * (y + h),
-            )
-            pix = page.get_pixmap(
-                matrix=fitz.Matrix(300 / 72.0, 300 / 72.0),
-                clip=clip,
-                alpha=False,
-                annots=False,
-            )
-            output_path = Path(row["image_path"])
-            output_path.parent.mkdir(parents=True, exist_ok=True)
-            _save_borderless_voter_crop(
-                pix,
-                output_path,
-                auto_trim=bool(params.get("auto_trim_crop", True)),
-            )
-        finally:
-            doc.close()
-        with get_conn() as conn:
+            if not row:
+                raise ValueError("ভোটার ক্রপ পাওয়া যায়নি")
+            source_path = str(row["source_path"] or "")
+            if not source_path or not os.path.isfile(source_path):
+                raise FileNotFoundError("মূল ভোটার PDF পাওয়া যায়নি")
             conn.execute(
                 "UPDATE voter_crops SET crop_geometry=?, manual_adjusted=1 WHERE id=?",
                 (json.dumps({"x": x, "y": y, "w": w, "h": h}, ensure_ascii=False), crop_id),
             )
-        return {"updated": True, "crop_id": crop_id}
+        return {"updated": True, "crop_id": crop_id, "image_saved": False}
 
     if method == "delete_import":
         with get_conn() as conn:

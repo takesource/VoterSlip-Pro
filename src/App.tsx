@@ -243,34 +243,6 @@ export default function App() {
     }
   };
 
-  const manualAdjustImportCrop = async (imp: any) => {
-    try {
-      const crops = await window.api.rpc('get_import_crops', { import_id: imp.id });
-      if (!crops.length) {
-        setStatus({ type: 'warn', text: tr('এই ইমপোর্টে কোনো ক্রপ পাওয়া যায়নি।', 'No crops found for this import.') });
-        return;
-      }
-      const choices = crops.slice(0, 500).map((c: any) => `${c.slot_index}:${c.original_serial || 'serial-less'}`).join(', ');
-      const slot = window.prompt(tr(`স্লট নম্বর দিন (উদাহরণ: 1)। অনুপলব্ধ অংশ ছাড়া মোট ${crops.length}টি ক্রপ।\n${choices}`, `Enter slot number (example: 1). ${crops.length} crops found.\n${choices}`));
-      if (!slot) return;
-      const crop = crops.find((c: any) => Number(c.slot_index) === Number(slot));
-      if (!crop) {
-        setStatus({ type: 'warn', text: tr('সঠিক ক্রপ স্লট নম্বর পাওয়া যায়নি।', 'Crop slot not found.') });
-        return;
-      }
-      const saved = crop.crop_geometry ? JSON.parse(crop.crop_geometry) : null;
-      const geometryText = window.prompt(
-        tr('PDF পৃষ্ঠার শতাংশ নয়; ০ থেকে ১ geometry JSON দিন: x,y,w,h', 'Enter page-relative 0-1 geometry JSON: x,y,w,h'),
-        JSON.stringify(saved || { x: 0.02, y: 0.02, w: 0.96, h: 0.96 })
-      );
-      if (!geometryText) return;
-      const geometry = JSON.parse(geometryText);
-      await window.api.rpc('update_crop_geometry', { crop_id: crop.id, geometry, auto_trim_crop: autoTrimCrop });
-      setStatus({ type: 'ok', text: tr(`স্লট ${slot}-এর Manual Crop সংরক্ষণ হয়েছে।`, `Manual crop saved for slot ${slot}.`) });
-    } catch (e: any) {
-      setStatus({ type: 'err', text: tr('Manual Crop সমাধান করা যায়নি: ', 'Manual crop failed: ') + e.message });
-    }
-  };
 
   const handleImport = async () => {
     if (!pdfPath) return setStatus({ type: 'warn', text: 'প্রথমে একটি ভোটার তালিকা PDF নির্বাচন করুন।' });
@@ -748,8 +720,7 @@ export default function App() {
                       <td className="p-3.5">
                         <div className="flex justify-end gap-2">
                           <button title={tr('মূল PDF ডাউনলোড', 'Download original PDF')} onClick={() => downloadImportPdf(imp)} className="rounded-lg border border-sky-500/20 bg-sky-500/10 p-2 text-sky-300 hover:border-sky-400/40"><Download size={15} /></button>
-                          <button title={tr('Manual Crop সমন্বয়', 'Adjust crop manually')} onClick={() => manualAdjustImportCrop(imp)} className="rounded-lg border border-violet-500/20 bg-violet-500/10 p-2 text-violet-300 hover:border-violet-400/40"><Grid2X2 size={15} /></button>
-                          <button title={tr('ইমপোর্ট ডিলেট', 'Delete import')} disabled={busy} onClick={() => deleteImport(imp)} className="rounded-lg border border-rose-500/20 bg-rose-500/10 p-2 text-rose-400 hover:border-rose-400/40"><Trash2 size={15} /></button>
+                          <button title={tr('ভোটার তালিকা মুছুন', 'Delete voter list')} disabled={busy} onClick={() => deleteImport(imp)} className="rounded-lg border border-rose-500/20 bg-rose-500/10 p-2 text-rose-400 hover:border-rose-400/40"><Trash2 size={15} /></button>
                         </div>
                       </td>
                     </tr>
@@ -800,7 +771,7 @@ export default function App() {
                     <span className={`rounded-full px-2 py-1 text-xs ${i.gender === 'male' ? 'bg-sky-500/15 text-sky-300' : 'bg-pink-500/15 text-pink-300'}`}>{i.gender === 'male' ? tr('পুরুষ', 'Male') : tr('মহিলা', 'Female')}</span>
                     <span className="text-xs text-emerald-400">{i.total_crops} {tr('স্লিপ', 'slips')}</span>
                   </div>
-                  <button disabled={busy} onClick={() => deleteImport(i)} className="mt-3 flex items-center gap-1.5 text-xs text-rose-400 hover:text-rose-300"><Trash2 size={14} /> {tr('ইমপোর্ট মুছুন', 'Delete import')}</button>
+                  <button disabled={busy} onClick={() => deleteImport(i)} className="mt-3 flex items-center gap-1.5 text-xs text-rose-400 hover:text-rose-300"><Trash2 size={14} /> {tr('ইমপোর্ট মুছুন', 'Delete voter list')}</button>
                 </div>
               ))}
             </div>

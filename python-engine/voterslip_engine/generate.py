@@ -4,6 +4,8 @@ import json
 import time
 import tempfile
 from PIL import Image, ImageDraw, ImageFont
+from io import BytesIO
+import fitz
 import PIL.features as pil_features
 from reportlab.pdfgen import canvas
 from reportlab.lib.pagesizes import A4, legal, letter
@@ -214,10 +216,22 @@ def generate_slips_pdf(
         if not total_crops:
             raise ValueError("এই ইম্পোর্টে কোনো ভোটার ক্রপ পাওয়া যায়নি")
         # Keep the SQLite cursor streaming; do not load 50,000 image paths at once.
-        crops_cursor = conn.execute(
-            "SELECT image_path FROM voter_crops WHERE import_id = ? ORDER BY slot_index ASC",
-            (import_id,)
-        )
+        crop_columns = {r[1] for r in conn.execute("PRAGMA table_info(voter_crops)").fetchall()}
+        metadata_mode = {"page_num", "crop_geometry"}.issubset(crop_columns)
+        if metadata_mode:
+            crops_cursor = conn.execute(
+                "SELECT page_num, crop_geometry, image_path FROM voter_crops WHERE import_id = ? ORDER BY slot_index ASC",
+                (import_id,)
+            )
+            source_path = str(imp["source_path"] or "")
+            if not source_path or not os.path.isfile(source_path):
+                raise FileNotFoundError("মূল ভোটার PDF পাওয়া যায়নি")
+            source_doc = fitz.open(source_path)
+        else:  # Backward compatibility for older databases and migration tests.
+            crops_cursor = conn.execute(
+                "SELECT image_path FROM voter_crops WHERE import_id = ? ORDER BY slot_index ASC", (import_id,)
+            )
+            source_doc = None
 
         page_key = str(page_size_name or "A4").upper()
         if page_key not in PAGE_SIZES:
@@ -274,6 +288,28 @@ def generate_slips_pdf(
             area_text = str(voter_area_override or imp["voter_area"])
             center_text = str(polling_center or imp["polling_center"] or "")
             for idx, row in enumerate(crops_cursor):
+                image_buffer = None
+                if metadata_mode:
+                    geometry = json.loads(row["crop_geometry"] or "{}")
+                    page_no = int(row["page_num"]) - 1
+                    if page_no < 0 or page_no >= len(source_doc):
+                        raise ValueError(f"মূল PDF পৃষ্ঠা পাওয়া যায়নি: {row['page_num']}")
+                    source_page = source_doc[page_no]
+                    page_rect = source_page.rect
+                    clip = fitz.Rect(
+                        page_rect.width * float(geometry.get("x", 0)),
+                        page_rect.height * float(geometry.get("y", 0)),
+                        page_rect.width * (float(geometry.get("x", 0)) + float(geometry.get("w", 1))),
+                        page_rect.height * (float(geometry.get("y", 0)) + float(geometry.get("h", 1))),
+                    )
+                    pix = source_page.get_pixmap(matrix=fitz.Matrix(2.0, 2.0), clip=clip, alpha=False, annots=False)
+                    voter_image = Image.frombytes("RGB", (pix.width, pix.height), pix.samples)
+                    image_buffer = BytesIO()
+                    voter_image.save(image_buffer, format="JPEG", quality=92, optimize=False)
+                    image_buffer.seek(0)
+                    voter_reader = ImageReader(image_buffer)
+                else:
+                    voter_reader = row["image_path"]
                 slot = idx % per_page
                 if idx > 0 and slot == 0:
                     c.showPage()
@@ -296,10 +332,7 @@ def generate_slips_pdf(
                             h * pct["h"] / 100,
                         )
                     voter_x, voter_y, voter_w, voter_h = boxes["voter"]
-                    crop_path = row["image_path"]
-                    if not os.path.isfile(crop_path):
-                        raise FileNotFoundError(f"ভোটার ছবির ফাইল পাওয়া যায়নি: {crop_path}")
-                    c.drawImage(crop_path, voter_x, voter_y, width=voter_w, height=voter_h,
+                    c.drawImage(voter_reader, voter_x, voter_y, width=voter_w, height=voter_h,
                                 preserveAspectRatio=True, anchor='c', mask='auto')
                     c.setFillColorRGB(0, 0, 0)
                     for key, label, value in (
@@ -356,14 +389,11 @@ def generate_slips_pdf(
                 _draw_text(c, x + left_col_w + 4, strip_y + strip_h * 0.56, f"ভোট কেন্দ্র: {center_text}"[:46])
                 _draw_text(c, x + left_col_w + 4, strip_y + strip_h * 0.16, f"ভোটার এলাকা: {area_text}   |   ওয়ার্ড নং: {ward_text}"[:52])
     
-                crop_path = row["image_path"]
-                if not os.path.isfile(crop_path):
-                    raise FileNotFoundError(f"ভোটার ছবির ফাইল পাওয়া যায়নি: {crop_path}")
                 crop_x = x + left_col_w + 3
                 crop_y = y + 4
                 crop_w = w - left_col_w - 6
                 crop_h = strip_y - y - 6
-                c.drawImage(crop_path, crop_x, crop_y, width=crop_w, height=crop_h, preserveAspectRatio=True, anchor='c')
+                c.drawImage(voter_reader, crop_x, crop_y, width=crop_w, height=crop_h, preserveAspectRatio=True, anchor='c')
     
                 c.setLineWidth(0.4)
                 c.line(x + left_col_w, y, x + left_col_w, header_y)
@@ -376,6 +406,9 @@ def generate_slips_pdf(
             except OSError:
                 pass
             raise
+        finally:
+            if source_doc is not None:
+                source_doc.close()
         elapsed = round(time.perf_counter() - t0, 2)
         return {
             "output_path": output_path,

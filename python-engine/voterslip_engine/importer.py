@@ -246,7 +246,7 @@ def import_voter_pdf(
     crop_left_pct: float = 0.025, crop_right_pct: float = 0.025,
     auto_trim_crop: bool = True,
 ):
-    """Import one PDF exactly once; crop and persist in bounded batches."""
+    """Register one source PDF; persist voter geometry only, never per-voter image files."""
     started = time.perf_counter()
     source = Path(file_path).expanduser().resolve()
     if not source.is_file() or source.suffix.lower() != ".pdf":
@@ -298,9 +298,7 @@ def import_voter_pdf(
                   safe_segment(union_name) / ("ওয়ার্ড-" + safe_segment(ward)) /
                   (safe_segment(polling_center) if polling_center else "কেন্দ্র-অনির্ধারিত") /
                   ("পুরুষ" if gender == "male" else "মহিলা") / file_hash[:16])
-    import_folder = record_dir / "crops"
     record_dir.mkdir(parents=True, exist_ok=False)
-    import_folder.mkdir(parents=True, exist_ok=True)
     crop_batch: list[tuple[int, int, str, str, str]] = []
     total_crops = 0
     total_pages = 0
@@ -319,7 +317,7 @@ def import_voter_pdf(
         if total_pages == 0:
             raise ValueError("PDF-এ কোনো পৃষ্ঠা নেই")
         start_page = 1 if skip_first_page and total_pages > 1 else 0
-        zoom = max(dpi, 300) / 72.0
+        zoom = 72 / 72.0  # low-cost blank-cell probe; full-resolution render is deferred to export
         matrix = fitz.Matrix(zoom, zoom)
 
         # Reserve the unique file hash first. The DB transaction prevents a half-import.
@@ -456,17 +454,9 @@ def import_voter_pdf(
                     is_blank = not sampled or (sum(sampled) / len(sampled)) > 252.5
                     if not is_blank:
                         total_crops += 1
-                        extension = "png" if exact_text_block else "jpg"
-                        if exact_text_block and exact_serial:
-                            serial_file = re.sub(r"[^০-৯0-9]", "", exact_serial) or f"{total_crops:06d}"
-                            image_name = f"voter_{serial_file}.png"
-                        else:
-                            image_name = f"p{page_no + 1:05d}_r{row_no + 1:02d}_c{col_no + 1:02d}.{extension}"
-                        image_path = import_folder / image_name
-                        _save_borderless_voter_crop(
-                            pix, image_path, auto_trim=bool(auto_trim_crop),
-                            remove_edge_rules=exact_text_block, clarity=True,
-                        )
+                        # Store only the source-PDF location and crop geometry.
+                        # Individual voter image files are rendered on demand during slip export.
+                        image_path = ""
                         original_serial = exact_serial or ""
                         crop_geometry = json.dumps({
                             "x": round((clip.x0 / rect.width), 6),
@@ -490,7 +480,7 @@ def import_voter_pdf(
                             slot_index = next_fallback_slot
                             next_fallback_slot += 1
                         used_slot_indexes.add(slot_index)
-                        crop_batch.append((page_no + 1, slot_index, str(image_path),
+                        crop_batch.append((page_no + 1, slot_index, image_path,
                                            original_serial, crop_geometry))
                     del pix
                 if len(crop_batch) >= INSERT_BATCH_SIZE:
