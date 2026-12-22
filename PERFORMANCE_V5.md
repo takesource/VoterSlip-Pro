@@ -57,3 +57,14 @@ These results validate cursor-based generation and output correctness under synt
 
 
 > Note: Historical benchmark figures in this document describe the prior test setup; they are not a certification of V5.0 performance. Re-run with representative PDFs, image diversity, and target hardware before publishing performance claims.
+
+## v5.3.2 measured full-PDF run
+
+The 111-page sample voter list (1,860 complete text-layer records) was run end-to-end in the development container:
+
+- Import/index: 5.66 s (1,860 / 1,860 serials verified)
+- 6-up PDF generation: 25.18 s (310 output pages)
+- Output size: 28.11 MiB
+
+Export now rasterizes each source page once and crops voter regions from that cached page image. This avoids the previous per-voter PyMuPDF render loop. Crop geometry is tightened using page-level pixel analysis so cell rules do not reappear in final slips. The values above are container measurements and must not be presented as a Windows-PC guarantee.
+

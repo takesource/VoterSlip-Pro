@@ -154,3 +154,23 @@ Existing databases containing saved crop images remain supported by the generato
 - Candidate-slip generation renders voter images on demand from the saved original PDF and stored crop geometry.
 - Polling centre, voter area, ward number, and election date are editable software fields and are overlaid on the slip template. Election date is stored with the candidate profile.
 - Python standard input/output uses UTF-8, JSON responses use `ensure_ascii=False`, SQLite text is stored as Unicode, and bundled Noto Sans Bengali fonts are used for PDF output. Do not encode Bengali text through a legacy ANSI/code-page conversion.
+
+## v5.3.2 — crop precision and export speed
+
+- Text-layer voter blocks are detected independently and sorted by Bengali/ASCII serial number.
+- Crop geometry is tightened against page raster ink bounds; long cell-edge rules are excluded while retaining a one-pixel safety margin around glyphs. This keeps borders and adjacent voter content out without storing voter images.
+- During PDF import, each text page is rasterized once for boundary analysis rather than rasterizing every voter separately.
+- During export, each source page is rasterized once and reused for all voter crops on that page. Output raster resolution is 108 DPI for multi-up slips; Bengali text artwork is cached and reused.
+- Each voter image remains temporary in memory and is not saved as an individual file. The original voter PDF is saved once per unique SHA-256.
+- Polling-centre, voter-area and ward labels are rendered as separate lines in the default slip layout; template mode supports the election-date field as well.
+
+### Verified sample workload
+
+Using the included 111-page / 1,860-voter PDF in the development container (6 slips per A4 page):
+
+- Import and crop-boundary indexing: 5.66 seconds.
+- PDF generation: 25.18 seconds for 1,860 slips / 310 pages.
+- Output PDF: 28.11 MiB.
+
+These are measured container results, not a Windows-PC performance guarantee. Re-run on the target PC for a final benchmark. The full 1,860-voter generation test and Python unit tests are included in the validation notes.
+

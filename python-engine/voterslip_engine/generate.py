@@ -3,8 +3,8 @@ import re
 import json
 import time
 import tempfile
+from functools import lru_cache
 from PIL import Image, ImageDraw, ImageFont
-from io import BytesIO
 import fitz
 import PIL.features as pil_features
 from reportlab.pdfgen import canvas
@@ -85,33 +85,27 @@ def _load_bangla_font_path():
             return path
     raise RuntimeError("বাংলা ফন্ট পাওয়া যায়নি। অ্যাপের fonts ফোল্ডার পুনরায় ইনস্টল করুন।")
 
-def _draw_bengali_image(c, x: float, y: float, width: float, height: float,
-                        text: str, font_size: float, align: str = "left",
-                        wrap: bool = False):
-    """Render Bengali as a HarfBuzz/Raqm-shaped image inside a PDF box."""
+@lru_cache(maxsize=256)
+def _bengali_image_reader(text: str, font_size: float, px_width: int,
+                         px_height: int, align: str, wrap: bool):
+    """Cache repeated Bengali label/candidate artwork across every slip."""
     text = str(text or "")
     if not text:
-        return
+        return None
     font_path = _load_bangla_font_path()
     scale = 4
-    px_width = max(1, int(max(width, 1) * scale))
-    px_height = max(1, int(max(height, 1) * scale))
     font = ImageFont.truetype(font_path, max(8, int(font_size * scale)))
     use_raqm = bool(pil_features.check("raqm"))
 
     def shaped_bbox(candidate_font, value):
-        if use_raqm:
-            return candidate_font.getbbox(value, language="bn")
-        return candidate_font.getbbox(value)
+        return (candidate_font.getbbox(value, language="bn") if use_raqm
+                else candidate_font.getbbox(value))
 
     def shaped_draw(draw_object, position, value, candidate_font):
         if use_raqm:
             draw_object.text(position, value, font=candidate_font,
-                             fill=(0, 0, 0, 255), language="bn",
-                             stroke_width=0)
+                             fill=(0, 0, 0, 255), language="bn", stroke_width=0)
         else:
-            # HarfBuzz/raqm unavailable on a Windows build: do not pass
-            # unsupported text-direction options to PIL/ReportLab.
             draw_object.text(position, value, font=candidate_font,
                              fill=(0, 0, 0, 255), stroke_width=0)
 
@@ -119,8 +113,7 @@ def _draw_bengali_image(c, x: float, y: float, width: float, height: float,
         if not wrap:
             return [text]
         words = re.split(r"\s+", text.strip())
-        lines = []
-        current = ""
+        lines, current = [], ""
         for word in words:
             trial = f"{current} {word}".strip()
             if shaped_bbox(candidate_font, trial)[2] <= px_width:
@@ -158,18 +151,29 @@ def _draw_bengali_image(c, x: float, y: float, width: float, height: float,
 
     image = Image.new("RGBA", (px_width, px_height), (255, 255, 255, 0))
     draw = ImageDraw.Draw(image)
-    total = line_height * len(lines)
-    top = max(0, (px_height - total) // 2)
+    top = max(0, (px_height - line_height * len(lines)) // 2)
     for index, line in enumerate(lines):
-        if use_raqm:
-            bbox = draw.textbbox((0, 0), line, font=font, language="bn")
-        else:
-            bbox = draw.textbbox((0, 0), line, font=font)
-        tw = bbox[2] - bbox[0]
-        tx = 0 if align == "left" else max(0, (px_width - tw) // 2)
+        bbox = (draw.textbbox((0, 0), line, font=font, language="bn") if use_raqm
+                else draw.textbbox((0, 0), line, font=font))
+        text_width = bbox[2] - bbox[0]
+        tx = 0 if align == "left" else max(0, (px_width - text_width) // 2)
         shaped_draw(draw, (tx, top + index * line_height), line, font)
-    rgba = ImageReader(image)
-    c.drawImage(rgba, x, y, width=width, height=height, mask="auto")
+    return ImageReader(image)
+
+
+def _draw_bengali_image(c, x: float, y: float, width: float, height: float,
+                        text: str, font_size: float, align: str = "left",
+                        wrap: bool = False):
+    """Draw cached HarfBuzz/Raqm-shaped Bengali text in a PDF box."""
+    if not text or width <= 0 or height <= 0:
+        return
+    scale = 4
+    px_width = max(1, int(max(width, 1) * scale))
+    px_height = max(1, int(max(height, 1) * scale))
+    reader = _bengali_image_reader(str(text), float(font_size), px_width,
+                                   px_height, align, bool(wrap))
+    if reader is not None:
+        c.drawImage(reader, x, y, width=width, height=height, mask="auto")
 
 def _draw_fitted_text(c, x: float, y: float, width: float, height: float,
                       text: str, max_font: float = 18.0, align: str = "left"):
@@ -287,8 +291,10 @@ def generate_slips_pdf(
             ward_text = str(ward_override or imp["ward"])
             area_text = str(voter_area_override or imp["voter_area"])
             center_text = str(polling_center or imp["polling_center"] or "")
+            render_matrix = fitz.Matrix(1.5, 1.5)  # 108 DPI, tuned for multi-up slip output
+            cached_page_no = None
+            cached_page_image = None
             for idx, row in enumerate(crops_cursor):
-                image_buffer = None
                 if metadata_mode:
                     geometry = json.loads(row["crop_geometry"] or "{}")
                     page_no = int(row["page_num"]) - 1
@@ -296,18 +302,29 @@ def generate_slips_pdf(
                         raise ValueError(f"মূল PDF পৃষ্ঠা পাওয়া যায়নি: {row['page_num']}")
                     source_page = source_doc[page_no]
                     page_rect = source_page.rect
-                    clip = fitz.Rect(
-                        page_rect.width * float(geometry.get("x", 0)),
-                        page_rect.height * float(geometry.get("y", 0)),
-                        page_rect.width * (float(geometry.get("x", 0)) + float(geometry.get("w", 1))),
-                        page_rect.height * (float(geometry.get("y", 0)) + float(geometry.get("h", 1))),
-                    )
-                    pix = source_page.get_pixmap(matrix=fitz.Matrix(2.0, 2.0), clip=clip, alpha=False, annots=False)
-                    voter_image = Image.frombytes("RGB", (pix.width, pix.height), pix.samples)
-                    image_buffer = BytesIO()
-                    voter_image.save(image_buffer, format="JPEG", quality=92, optimize=False)
-                    image_buffer.seek(0)
-                    voter_reader = ImageReader(image_buffer)
+                    # Render each source page once, then crop all voters on that page
+                    # from the in-memory raster. This avoids 1,860 separate MuPDF
+                    # renders and JPEG encodes for a typical 1,860-voter PDF.
+                    if cached_page_no != page_no:
+                        if cached_page_image is not None:
+                            cached_page_image.close()
+                        page_pix = source_page.get_pixmap(
+                            matrix=render_matrix, alpha=False, annots=False
+                        )
+                        cached_page_image = Image.frombytes(
+                            "RGB", (page_pix.width, page_pix.height), page_pix.samples
+                        )
+                        cached_page_no = page_no
+                        del page_pix
+                    page_image = cached_page_image
+                    px0 = max(0, int(round(page_image.width * float(geometry.get("x", 0)))))
+                    py0 = max(0, int(round(page_image.height * float(geometry.get("y", 0)))))
+                    px1 = min(page_image.width, int(round(page_image.width * (float(geometry.get("x", 0)) + float(geometry.get("w", 1))))))
+                    py1 = min(page_image.height, int(round(page_image.height * (float(geometry.get("y", 0)) + float(geometry.get("h", 1))))))
+                    if px1 <= px0 or py1 <= py0:
+                        raise ValueError(f"ভোটার {idx + 1}-এর ক্রপ সীমানা ভুল")
+                    voter_image = page_image.crop((px0, py0, px1, py1))
+                    voter_reader = ImageReader(voter_image)
                 else:
                     voter_reader = row["image_path"]
                 slot = idx % per_page
@@ -407,6 +424,8 @@ def generate_slips_pdf(
                 pass
             raise
         finally:
+            if cached_page_image is not None:
+                cached_page_image.close()
             if source_doc is not None:
                 source_doc.close()
         elapsed = round(time.perf_counter() - t0, 2)

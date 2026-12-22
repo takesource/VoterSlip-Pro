@@ -15,7 +15,7 @@ from voterslip_engine.generate import (
     _safe_filename,
     generate_slips_pdf,
 )
-from voterslip_engine.importer import _save_borderless_voter_crop, _text_voter_blocks, _serial_sort_value, preview_voter_pdf, preview_crop_samples, import_voter_pdf
+from voterslip_engine.importer import _save_borderless_voter_crop, _ink_bounds_on_page, _text_voter_blocks, _serial_sort_value, preview_voter_pdf, preview_crop_samples, import_voter_pdf
 from voterslip_engine.layout import compute_auto_grid
 from voterslip_engine import db
 import tempfile
@@ -69,6 +69,19 @@ class EngineValidationTests(unittest.TestCase):
                 self.assertLess(crop.width, 100)
                 self.assertLess(crop.height, 60)
                 self.assertGreater(crop.width, 65)
+
+    def test_ink_bounds_remove_cell_rules_without_cutting_text(self):
+        image = Image.new("RGB", (400, 160), "white")
+        draw = ImageDraw.Draw(image)
+        draw.line((0, 0, 399, 0), fill="black", width=3)
+        draw.line((0, 0, 0, 159), fill="black", width=3)
+        draw.text((24, 24), "Voter Name 12345", fill="black")
+        from fitz import Rect
+        clean = _ink_bounds_on_page(image, Rect(0, 0, 200, 80), 2.0, 2.0)
+        self.assertGreater(clean.x0, 0.5)
+        self.assertGreater(clean.y0, 0.5)
+        self.assertGreater(clean.width, 30)
+        self.assertGreater(clean.height, 3)
 
     def test_grid_is_positive_for_supported_page_counts(self):
         for count in (1, 2, 4, 6, 8, 10):

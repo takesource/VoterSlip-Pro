@@ -77,6 +77,50 @@ def _save_borderless_voter_crop(
         image.save(str(image_path), format="JPEG", quality=98, subsampling=0, optimize=True, dpi=(300, 300))
 
 
+
+def _ink_bounds_on_page(page_image: Image.Image, clip: fitz.Rect, scale_x: float,
+                        scale_y: float) -> fitz.Rect:
+    """Tighten a text-block rectangle to printed glyphs, excluding cell rules."""
+    px0 = max(0, int(round(clip.x0 * scale_x)))
+    py0 = max(0, int(round(clip.y0 * scale_y)))
+    px1 = min(page_image.width, int(round(clip.x1 * scale_x)))
+    py1 = min(page_image.height, int(round(clip.y1 * scale_y)))
+    if px1 <= px0 or py1 <= py0:
+        return clip
+    crop = page_image.crop((px0, py0, px1, py1))
+    if crop.width < 8 or crop.height < 8:
+        crop.close()
+        return clip
+    gray = ImageOps.grayscale(crop)
+    px = gray.load()
+    draw = ImageDraw.Draw(crop)
+    band_y = max(5, int(crop.height * 0.08))
+    band_x = max(5, int(crop.width * 0.04))
+    # Suppress only long straight rules touching the crop's outer bands.
+    for yy in list(range(min(band_y, crop.height))) + list(range(max(0, crop.height-band_y), crop.height)):
+        if sum(px[x, yy] < 225 for x in range(crop.width)) / crop.width > 0.72:
+            draw.line((0, yy, crop.width - 1, yy), fill=(255, 255, 255), width=3)
+    for xx in list(range(min(band_x, crop.width))) + list(range(max(0, crop.width-band_x), crop.width)):
+        if sum(px[xx, y] < 225 for y in range(crop.height)) / crop.height > 0.72:
+            draw.line((xx, 0, xx, crop.height - 1), fill=(255, 255, 255), width=3)
+    mask = ImageOps.grayscale(crop).point(lambda value: 255 if value < 244 else 0)
+    edge = 3
+    mask.paste(0, (0, 0, crop.width, edge))
+    mask.paste(0, (0, crop.height-edge, crop.width, crop.height))
+    mask.paste(0, (0, 0, edge, crop.height))
+    mask.paste(0, (crop.width-edge, 0, crop.width, crop.height))
+    bbox = mask.getbbox()
+    crop.close()
+    if not bbox:
+        return clip
+    # Retain a small safety margin so Bengali vowel marks/diacritics are never cut.
+    pad = 1  # do not re-introduce a cell rule erased at the crop edge
+    left = max(0, px0 + bbox[0] - pad)
+    top = max(0, py0 + bbox[1] - pad)
+    right = min(page_image.width, px0 + bbox[2] + pad)
+    bottom = min(page_image.height, py0 + bbox[3] + pad)
+    return fitz.Rect(left / scale_x, top / scale_y, right / scale_x, bottom / scale_y)
+
 def _serial_sort_value(serial: str) -> int | None:
     """Convert Bengali/ASCII serial digits to an integer for stable voter ordering."""
     digits = str.maketrans("০১২৩৪৫৬৭৮৯", "0123456789")
@@ -219,7 +263,7 @@ def preview_crop_samples(file_path: str, skip_first_page: bool = True, sample_co
             page = doc[page_no]
             blocks = _text_voter_blocks(page)
             for rect, serial in blocks:
-                pad = 5.0
+                pad = 2.0
                 clip = fitz.Rect(max(page.rect.x0, rect.x0-pad), max(page.rect.y0, rect.y0-pad),
                                  min(page.rect.x1, rect.x1+pad), min(page.rect.y1, rect.y1+pad))
                 pix = page.get_pixmap(matrix=fitz.Matrix(300/72, 300/72), clip=clip,
@@ -343,7 +387,7 @@ def import_voter_pdf(
                     # Text-layer PDF: crop the exact voter text block with a
                     # generous safety inset, rather than the surrounding box.
                     crop_specs = []
-                    safe_pad = 5.0  # PDF points; retained around every text edge
+                    safe_pad = 2.0  # tight white safety margin; text block excludes cell borders
                     for text_rect, serial in text_blocks:
                         clip = fitz.Rect(
                             max(rect.x0, text_rect.x0 - safe_pad),
@@ -446,12 +490,32 @@ def import_voter_pdf(
                     iterable = [(idx, 0, spec[0], spec[1], True)
                                 for idx, spec in enumerate(crop_specs)]
 
+                page_text_raster = None
+                raster_scale_x = raster_scale_y = 0.0
+                if text_blocks:
+                    # One page render serves every voter on the page; it is used
+                    # only to calculate clean ink bounds, never saved as a voter image.
+                    page_pix = page.get_pixmap(matrix=fitz.Matrix(2.0, 2.0), alpha=False, annots=False)
+                    page_text_raster = Image.frombytes("RGB", (page_pix.width, page_pix.height), page_pix.samples)
+                    raster_scale_x = page_pix.width / rect.width
+                    raster_scale_y = page_pix.height / rect.height
+                    del page_pix
+
                 for row_no, col_no, clip, exact_serial, exact_text_block in iterable:
-                    pix = page.get_pixmap(matrix=matrix, clip=clip, alpha=False, annots=False)
-                    samples = pix.samples
-                    step = max(1, len(samples) // 4096)
-                    sampled = samples[::step]
-                    is_blank = not sampled or (sum(sampled) / len(sampled)) > 252.5
+                    if exact_text_block and page_text_raster is not None:
+                        clip = _ink_bounds_on_page(page_text_raster, clip, raster_scale_x, raster_scale_y)
+                    # Text-layer blocks have already passed serial, voter-ID and
+                    # multi-line completeness checks. Do not rasterize each one
+                    # merely to prove it is nonblank; that was a major import cost.
+                    if exact_text_block:
+                        is_blank = False
+                        pix = None
+                    else:
+                        pix = page.get_pixmap(matrix=matrix, clip=clip, alpha=False, annots=False)
+                        samples = pix.samples
+                        step = max(1, len(samples) // 4096)
+                        sampled = samples[::step]
+                        is_blank = not sampled or (sum(sampled) / len(sampled)) > 252.5
                     if not is_blank:
                         total_crops += 1
                         # Store only the source-PDF location and crop geometry.
@@ -482,7 +546,10 @@ def import_voter_pdf(
                         used_slot_indexes.add(slot_index)
                         crop_batch.append((page_no + 1, slot_index, image_path,
                                            original_serial, crop_geometry))
-                    del pix
+                    if pix is not None:
+                        del pix
+                if page_text_raster is not None:
+                    page_text_raster.close()
                 if len(crop_batch) >= INSERT_BATCH_SIZE:
                     conn.executemany(
                         "INSERT INTO voter_crops "

@@ -31,3 +31,11 @@
 - Kept one-time source-PDF archival with SHA-256 duplicate detection.
 - Retained up to three temporary crop previews and on-demand crop rendering for slip generation.
 - Documented the end-to-end Bengali UTF-8 pipeline and metadata overlays.
+
+## v5.3.2 — Precise crops and faster PDF generation
+- Removed cell border lines from the crop geometry itself, not only from preview images; kept Bengali glyphs and full voter address.
+- Replaced per-voter blank-check rendering with one page-level raster analysis for text-layer PDFs.
+- Replaced per-voter source-page rendering with page-level raster caching during export.
+- Reduced multi-up crop rasterization from 144 DPI to 108 DPI and cached repeated Bengali label artwork.
+- Kept voter crops memory-only; no per-voter image files are written.
+- Added a regression test for edge-rule removal and text-boundary preservation.
